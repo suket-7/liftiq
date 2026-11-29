@@ -1,0 +1,116 @@
+import { Router } from "express";
+import { z } from "zod";
+import { auth, dateSchema, me, parse } from "../http";
+import { CoachMessage, RecoveryLog, StepLog, WeightLog } from "../models";
+import { getCoach } from "../services/coach";
+import { addDays, dateParam } from "../services/dates";
+import { buildInsights } from "../services/insights";
+import { buildSnapshot, nextWorkout, readinessFor, targetsFor, weightData } from "../services/snapshot";
+
+const r = Router();
+r.use(auth);
+
+// ---------- Recovery: sleep + morning check-in ----------
+const rating = z.number().int().min(1).max(5).nullable().optional();
+const time = z.string().regex(/^\d{2}:\d{2}$/).nullable().optional();
+
+r.put("/recovery", async (req, res) => {
+  const body = parse(z.object({
+    date: dateSchema, sleepHours: z.number().min(0).max(16).nullable().optional(), sleepQuality: rating,
+    bedtime: time, wakeTime: time, soreness: rating, energy: rating, stress: rating, motivation: rating,
+  }), req.body);
+  const { date, ...fields } = body;
+  const log = await RecoveryLog.findOneAndUpdate({ user: me(req)._id, date }, fields, { upsert: true, new: true }).lean();
+  res.json({ log });
+});
+
+r.get("/recovery", async (req, res) => {
+  const date = dateParam(req.query.date);
+  const { targets } = await targetsFor(me(req), date);
+  const [log, readiness, history] = await Promise.all([
+    RecoveryLog.findOne({ user: me(req)._id, date }).lean(),
+    readinessFor(me(req), date, targets),
+    RecoveryLog.find({ user: me(req)._id, date: { $gt: addDays(date, -14), $lte: date } }).sort({ date: 1 }).lean(),
+  ]);
+  res.json({ log, readiness, history: history.map((h) => ({ date: h.date, sleepHours: h.sleepHours, sleepQuality: h.sleepQuality })) });
+});
+
+// ---------- Body weight ----------
+r.put("/weight", async (req, res) => {
+  const body = parse(z.object({ date: dateSchema, kg: z.number().min(30).max(250) }), req.body);
+  await WeightLog.updateOne({ user: me(req)._id, date: body.date }, { kg: body.kg }, { upsert: true });
+  res.json({ ok: true });
+});
+
+r.get("/weight", async (req, res) => {
+  const date = dateParam(req.query.date);
+  const days = Math.min(365, Math.max(7, Number(req.query.days) || 90));
+  const data = await weightData(me(req)._id, date, days);
+  res.json({ points: data.points, weeklyRate: data.rate, latest: data.latest, goal: me(req).profile?.goal });
+});
+
+// ---------- Steps ----------
+r.put("/steps", async (req, res) => {
+  const body = parse(z.object({ days: z.array(z.object({ date: dateSchema, steps: z.number().int().min(0).max(150000) })).min(1).max(31), source: z.string().max(20).default("phone") }), req.body);
+  await StepLog.bulkWrite(body.days.map((d) => ({
+    updateOne: { filter: { user: me(req)._id, date: d.date }, update: { steps: d.steps, source: body.source }, upsert: true },
+  })));
+  res.json({ ok: true });
+});
+
+r.get("/steps", async (req, res) => {
+  const date = dateParam(req.query.date);
+  const logs = await StepLog.find({ user: me(req)._id, date: { $gt: addDays(date, -7), $lte: date } }).sort({ date: 1 }).lean();
+  res.json({ days: logs.map((l) => ({ date: l.date, steps: l.steps })) });
+});
+
+// ---------- Dashboard ----------
+r.get("/dashboard", async (req, res) => {
+  const date = dateParam(req.query.date);
+  const snap = await buildSnapshot(me(req), date);
+  const plan = await nextWorkout(me(req), date, snap.readiness.band);
+  const kgForSteps = snap.weight.latest?.trend ?? snap.profile?.weightKg ?? 70;
+  res.json({
+    date,
+    name: snap.name,
+    readiness: snap.readiness,
+    targets: snap.targets,
+    today: snap.today,
+    steps: { today: snap.steps.today, goal: snap.targets.steps, kcal: Math.round((snap.steps.today ?? 0) * 0.04 * (kgForSteps / 70)) },
+    sleep: snap.sleep,
+    weight: snap.weight,
+    nextWorkout: plan,
+    insights: buildInsights(snap).slice(0, 4),
+  });
+});
+
+// ---------- AI coach ----------
+r.get("/coach/messages", async (req, res) => {
+  const msgs = await CoachMessage.find({ user: me(req)._id }).sort({ createdAt: -1 }).limit(50).lean();
+  res.json({ messages: msgs.reverse(), provider: getCoach().name });
+});
+
+r.post("/coach/messages", async (req, res) => {
+  const body = parse(z.object({ message: z.string().trim().min(1).max(2000), date: dateSchema }), req.body);
+  const user = me(req);
+  await CoachMessage.create({ user: user._id, role: "user", content: body.message });
+  const history = (await CoachMessage.find({ user: user._id }).sort({ createdAt: -1 }).limit(20).lean()).reverse();
+  const snap = await buildSnapshot(user, body.date);
+  const coach = getCoach();
+  let content: string;
+  try {
+    content = await coach.reply(history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })), snap);
+  } catch (e) {
+    console.error("[coach] provider error:", e);
+    content = "The coach is unavailable right now. Please try again in a minute.";
+  }
+  const reply = await CoachMessage.create({ user: user._id, role: "assistant", content });
+  res.json({ reply: reply.toObject(), provider: coach.name });
+});
+
+r.delete("/coach/messages", async (req, res) => {
+  await CoachMessage.deleteMany({ user: me(req)._id });
+  res.json({ ok: true });
+});
+
+export default r;

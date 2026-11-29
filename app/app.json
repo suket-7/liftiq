@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "LiftIQ",
+    "slug": "liftiq",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.liftiq.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0F14",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.liftiq.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow LiftIQ to use your camera to scan food barcodes."
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Allow LiftIQ to read your step count."
+        }
+      ],
+      "expo-font"
+    ],
+    "scheme": "liftiq"
+  }
+}

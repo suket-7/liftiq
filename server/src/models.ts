@@ -1,0 +1,161 @@
+import mongoose, { Schema, type InferSchemaType, Types } from "mongoose";
+
+/** Nutrients per 100 g (or per 100 ml for drinks). Micros in mg unless noted. */
+export const NUTRIENT_KEYS = [
+  "kcal", "protein", "carbs", "fat", "fiber",
+  "iron", "calcium", "b12", "vitD", "sodium", "potassium", "magnesium", "zinc",
+] as const;
+export type NutrientKey = (typeof NUTRIENT_KEYS)[number];
+export type Nutrients = Record<NutrientKey, number>;
+
+const nutrientsShape = Object.fromEntries(
+  NUTRIENT_KEYS.map((k) => [k, { type: Number, default: 0 }]),
+) as Record<NutrientKey, { type: NumberConstructor; default: number }>;
+const NutrientsSchema = new Schema(nutrientsShape, { _id: false });
+
+// ---------- User ----------
+const UserSchema = new Schema(
+  {
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+    name: { type: String, required: true, trim: true },
+    onboarded: { type: Boolean, default: false },
+    profile: {
+      sex: { type: String, enum: ["male", "female"] },
+      birthYear: Number,
+      heightCm: Number,
+      weightKg: Number,
+      goal: { type: String, enum: ["cut", "maintain", "bulk"] },
+      activityLevel: { type: String, enum: ["sedentary", "light", "moderate", "very"] },
+      experience: { type: String, enum: ["beginner", "intermediate", "advanced"] },
+      diet: { type: String, enum: ["veg", "eggetarian", "nonveg", "jain"] },
+      trainingDaysPerWeek: Number,
+      programId: String,
+      stepGoal: { type: Number, default: 8000 },
+      sleepGoalHours: { type: Number, default: 8 },
+    },
+  },
+  { timestamps: true },
+);
+export type UserDoc = InferSchemaType<typeof UserSchema> & { _id: Types.ObjectId };
+export const User = mongoose.model("User", UserSchema);
+
+// ---------- Food ----------
+const FoodSchema = new Schema(
+  {
+    name: { type: String, required: true },
+    aliases: [String],
+    category: String,
+    diet: { type: String, enum: ["veg", "egg", "nonveg"], default: "veg" },
+    jainFriendly: { type: Boolean, default: false },
+    per100g: { type: NutrientsSchema, required: true },
+    servings: [{ label: String, grams: Number, _id: false }],
+    source: { type: String, enum: ["seed", "openfoodfacts", "user"], default: "seed" },
+    barcode: { type: String, index: true, sparse: true },
+    brand: String,
+    createdBy: { type: Schema.Types.ObjectId, ref: "User" },
+  },
+  { timestamps: true },
+);
+FoodSchema.index({ name: "text", aliases: "text" });
+export const Food = mongoose.model("Food", FoodSchema);
+
+// ---------- Food log ----------
+const FoodLogSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    date: { type: String, required: true }, // YYYY-MM-DD (user's local day)
+    meal: { type: String, enum: ["breakfast", "lunch", "snacks", "dinner"], required: true },
+    food: { type: Schema.Types.ObjectId, ref: "Food" },
+    foodName: { type: String, required: true },
+    grams: { type: Number, required: true },
+    servingLabel: String,
+    quantity: Number,
+    nutrients: { type: NutrientsSchema, required: true }, // snapshot for this entry
+  },
+  { timestamps: true },
+);
+FoodLogSchema.index({ user: 1, date: 1 });
+export const FoodLog = mongoose.model("FoodLog", FoodLogSchema);
+
+// ---------- Workout ----------
+const SetSchema = new Schema(
+  {
+    weight: { type: Number, default: 0 },
+    reps: { type: Number, default: 0 },
+    rir: { type: Number, min: 0, max: 10 },
+    warmup: { type: Boolean, default: false },
+    done: { type: Boolean, default: false },
+  },
+  { _id: false },
+);
+const WorkoutExerciseSchema = new Schema(
+  {
+    exerciseId: { type: String, required: true },
+    repMin: Number,
+    repMax: Number,
+    sets: [SetSchema],
+  },
+  { _id: false },
+);
+const WorkoutSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    date: { type: String, required: true },
+    programId: String,
+    dayName: String,
+    startedAt: { type: Date, default: Date.now },
+    finishedAt: Date,
+    exercises: [WorkoutExerciseSchema],
+    notes: String,
+  },
+  { timestamps: true },
+);
+WorkoutSchema.index({ user: 1, date: -1 });
+export const Workout = mongoose.model("Workout", WorkoutSchema);
+
+// ---------- Daily logs (one per user per day) ----------
+const dayKey = {
+  user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  date: { type: String, required: true },
+} as const;
+
+const WeightLogSchema = new Schema({ ...dayKey, kg: { type: Number, required: true } }, { timestamps: true });
+WeightLogSchema.index({ user: 1, date: 1 }, { unique: true });
+export const WeightLog = mongoose.model("WeightLog", WeightLogSchema);
+
+const StepLogSchema = new Schema(
+  { ...dayKey, steps: { type: Number, required: true }, source: { type: String, default: "phone" } },
+  { timestamps: true },
+);
+StepLogSchema.index({ user: 1, date: 1 }, { unique: true });
+export const StepLog = mongoose.model("StepLog", StepLogSchema);
+
+/** Sleep + morning check-in (all ratings 1-5). */
+const RecoveryLogSchema = new Schema(
+  {
+    ...dayKey,
+    sleepHours: Number,
+    sleepQuality: Number,
+    bedtime: String, // "23:30"
+    wakeTime: String, // "07:00"
+    soreness: Number, // 1 = none, 5 = very sore
+    energy: Number, // 1 = drained, 5 = great
+    stress: Number, // 1 = calm, 5 = very stressed
+    motivation: Number, // 1 = none, 5 = fired up
+  },
+  { timestamps: true },
+);
+RecoveryLogSchema.index({ user: 1, date: 1 }, { unique: true });
+export const RecoveryLog = mongoose.model("RecoveryLog", RecoveryLogSchema);
+
+// ---------- Coach chat ----------
+const CoachMessageSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    role: { type: String, enum: ["user", "assistant"], required: true },
+    content: { type: String, required: true },
+  },
+  { timestamps: true },
+);
+export const CoachMessage = mongoose.model("CoachMessage", CoachMessageSchema);

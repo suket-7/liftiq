@@ -1,0 +1,11 @@
+node_modules/
+
+# Secrets and local data - never commit
+.env
+.env.*
+!.env.example
+server/.data/
+
+# Build output
+dist/
+*.log
