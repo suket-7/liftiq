@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
-import { auth, dateSchema, me, parse } from "../http";
-import { CoachMessage, RecoveryLog, StepLog, WeightLog } from "../models";
+import { config } from "../config";
+import { auth, dateSchema, HttpError, me, parse } from "../http";
+import { CoachMessage, CoachUse, RecoveryLog, StepLog, WeightLog } from "../models";
 import { getCoach } from "../services/coach";
 import { addDays, dateParam } from "../services/dates";
 import { buildInsights } from "../services/insights";
@@ -93,15 +94,28 @@ r.get("/coach/messages", async (req, res) => {
 r.post("/coach/messages", async (req, res) => {
   const body = parse(z.object({ message: z.string().trim().min(1).max(2000), date: dateSchema }), req.body);
   const user = me(req);
+  // App Store rule 5.1.2: ask before sending personal data to a third-party AI.
+  const coach = getCoach();
+  const paid = coach.name !== "mock";
+  if (paid && !user.aiConsentAt) throw new HttpError(403, "Please allow the AI coach to read your data first");
+  // Reserve a slot before counting, so parallel requests can't slip past the limit.
+  const use = paid ? await CoachUse.create({ user: user._id }) : null;
+  if (use) {
+    const used = await CoachUse.countDocuments({ user: user._id, createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } });
+    if (used > config.coachDailyLimit) {
+      await CoachUse.deleteOne({ _id: use._id });
+      throw new HttpError(429, `You've used all ${config.coachDailyLimit} coach messages for today. Please try again tomorrow.`);
+    }
+  }
   await CoachMessage.create({ user: user._id, role: "user", content: body.message });
   const history = (await CoachMessage.find({ user: user._id }).sort({ createdAt: -1 }).limit(20).lean()).reverse();
   const snap = await buildSnapshot(user, body.date);
-  const coach = getCoach();
   let content: string;
   try {
     content = await coach.reply(history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })), snap);
   } catch (e) {
     console.error("[coach] provider error:", e);
+    if (use) await CoachUse.deleteOne({ _id: use._id }); // failed replies don't count toward the daily limit
     content = "The coach is unavailable right now. Please try again in a minute.";
   }
   const reply = await CoachMessage.create({ user: user._id, role: "assistant", content });

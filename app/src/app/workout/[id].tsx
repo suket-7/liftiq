@@ -3,9 +3,10 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Modal, Pressable, TextInput, Vibration, View } from "react-native";
 import { Button, Card, Input, Loading, Row, Screen, T } from "@/components/ui";
-import { api, type Exercise, type Plan, type Workout, type WorkoutExercise, type WorkoutSet } from "@/lib/api";
+import { api, ApiError, type Exercise, type Plan, type Workout, type WorkoutExercise, type WorkoutSet } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { colors } from "@/lib/theme";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/workoutDraft";
 
 const RIR_CYCLE: (number | null)[] = [null, 0, 1, 2, 3, 4];
 /** Wall-clock time; only called from event handlers and timers. */
@@ -21,8 +22,12 @@ export default function WorkoutScreen() {
   const [finishing, setFinishing] = useState(false);
   const [restEnd, setRestEnd] = useState<number | null>(null);
   const [now, setNow] = useState(0);
+  const [failures, setFailures] = useState(0); // failed saves in a row; drives the retry timer
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Newest edits the server hasn't confirmed yet (also kept on the phone as a draft). */
   const pending = useRef<WorkoutExercise[] | null>(null);
+  /** Saves run one at a time, so an older save can't overwrite a newer one. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   const finished = !!workout?.finishedAt;
 
@@ -33,7 +38,15 @@ export default function WorkoutScreen() {
           api<{ workout: Workout }>("GET", `/workouts/${id}`),
           api<{ exercises: Exercise[] }>("GET", "/exercises"),
         ]);
-        setWorkout(w);
+        // Recover edits that never reached the server (bad signal, or the app was closed).
+        const draft = await loadDraft(id);
+        if (draft && w.finishedAt) void clearDraft(id);
+        const recovered = draft && !w.finishedAt ? draft : null;
+        if (recovered) {
+          pending.current = recovered;
+          setFailures(1); // let the retry timer send it
+        }
+        setWorkout(recovered ? { ...w, exercises: recovered } : w);
         setExercises(new Map(list.map((e) => [e.id, e])));
         if (!w.finishedAt && w.programId) {
           // Progression notes for each planned exercise.
@@ -56,28 +69,52 @@ export default function WorkoutScreen() {
     return () => clearInterval(t);
   }, [restEnd]);
 
-  const flush = useCallback(async (finish = false) => {
+  /** Sends the newest edits. They stay pending (and on the phone) until the server confirms them. */
+  const flush = useCallback((finishWith?: WorkoutExercise[]) => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    const exs = pending.current ?? workout?.exercises;
-    pending.current = null;
-    if (!exs) return null;
-    return api<{ workout: Workout; prs: { name: string; e1rm: number; previous: number }[] }>("PUT", `/workouts/${id}`, { exercises: exs, finish });
-  }, [id, workout]);
+    const run = async () => {
+      const exs = pending.current ?? finishWith;
+      if (!exs) return null;
+      const r = await api<{ workout: Workout; prs: { name: string; e1rm: number; previous: number }[] }>("PUT", `/workouts/${id}`, { exercises: exs, finish: !!finishWith });
+      if (pending.current === exs) pending.current = null;
+      if (!pending.current) await clearDraft(id);
+      return r;
+    };
+    const p = saving.current.then(run);
+    saving.current = p.catch(() => {});
+    return p;
+  }, [id]);
 
-  // Save any unsaved changes when leaving the screen.
-  const flushRef = useRef(flush);
-  useEffect(() => { flushRef.current = flush; }, [flush]);
-  useEffect(() => () => { if (pending.current) void flushRef.current(); }, []);
+  const autosave = useCallback(async () => {
+    try {
+      await flush();
+      setFailures(0);
+      setError(null);
+    } catch (e) {
+      // Retry connection and server problems; anything else (e.g. an invalid value) needs the user to fix it.
+      const retry = e instanceof ApiError && (e.status === 0 || e.status === 429 || e.status >= 500);
+      setFailures((n) => (retry ? n + 1 : 0));
+      setError(retry ? "Not saved yet. Your sets are safe on this phone and we'll keep trying." : (e as Error).message);
+    }
+  }, [flush]);
+
+  useEffect(() => {
+    if (!failures) return;
+    const t = setTimeout(() => void autosave(), Math.min(30, failures * 5 - 4) * 1000);
+    return () => clearTimeout(t);
+  }, [failures, autosave]);
+
+  // Save any unsaved changes when leaving the screen. If that fails, the draft is sent next time it's opened.
+  useEffect(() => () => { if (pending.current) flush().catch(() => {}); }, [flush]);
 
   const update = (fn: (exs: WorkoutExercise[]) => WorkoutExercise[]) => {
-    setWorkout((w) => {
-      if (!w) return w;
-      const exs = fn(w.exercises);
-      pending.current = exs;
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => { flush().catch((e) => setError((e as Error).message)); }, 800);
-      return { ...w, exercises: exs };
-    });
+    if (!workout) return;
+    const exs = fn(pending.current ?? workout.exercises);
+    pending.current = exs;
+    setWorkout({ ...workout, exercises: exs });
+    void saveDraft(id, exs);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void autosave(), 800);
   };
 
   const setField = (ei: number, si: number, patch: Partial<WorkoutSet>) =>
@@ -120,7 +157,8 @@ export default function WorkoutScreen() {
     if (doneSets === 0) return Alert.alert("No sets completed", "Tick the ✓ next to each set you finish.");
     setFinishing(true);
     try {
-      const r = await flush(true);
+      const r = await flush(workout!.exercises);
+      setFailures(0);
       const prs = r?.prs ?? [];
       Alert.alert(
         prs.length ? "New PRs! 🎉" : "Workout saved 💪",
@@ -128,6 +166,7 @@ export default function WorkoutScreen() {
         [{ text: "OK", onPress: () => router.back() }],
       );
     } catch (e) {
+      setFailures((n) => n + 1); // keep retrying the sets in the background
       Alert.alert("Couldn't save", (e as Error).message);
     } finally {
       setFinishing(false);
@@ -141,6 +180,8 @@ export default function WorkoutScreen() {
         text: "Discard", style: "destructive", onPress: async () => {
           pending.current = null;
           if (saveTimer.current) clearTimeout(saveTimer.current);
+          setFailures(0);
+          await clearDraft(id);
           await api("DELETE", `/workouts/${id}`).catch(() => {});
           router.back();
         },

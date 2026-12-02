@@ -12,7 +12,8 @@ const icon = (name: IconName) =>
   };
 
 export default function TabsLayout() {
-  const { ready, user } = useAuth();
+  const { ready, user, startError } = useAuth();
+  if (!ready && startError) return <Redirect href="/" />;
   if (ready && !user) return <Redirect href="/login" />;
   if (ready && user && !user.onboarded) return <Redirect href="/onboarding" />;
 

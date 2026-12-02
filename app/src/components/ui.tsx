@@ -24,10 +24,10 @@ export function Card({ children, style, onPress }: { children: ReactNode; style?
   return onPress ? <Pressable onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}>{body}</Pressable> : body;
 }
 
-export function T({ children, style, variant = "body", color, numberOfLines }: {
-  children: ReactNode; style?: StyleProp<TextStyle>; variant?: "h1" | "h2" | "h3" | "body" | "small" | "label"; color?: string; numberOfLines?: number;
+export function T({ children, style, variant = "body", color, numberOfLines, onPress }: {
+  children: ReactNode; style?: StyleProp<TextStyle>; variant?: "h1" | "h2" | "h3" | "body" | "small" | "label"; color?: string; numberOfLines?: number; onPress?: () => void;
 }) {
-  return <Text numberOfLines={numberOfLines} style={[styles[variant], color ? { color } : null, style]}>{children}</Text>;
+  return <Text numberOfLines={numberOfLines} onPress={onPress} style={[styles[variant], color ? { color } : null, style]}>{children}</Text>;
 }
 
 export function Button({ title, onPress, variant = "primary", loading, disabled, style }: {

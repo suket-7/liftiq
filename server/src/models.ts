@@ -20,6 +20,20 @@ const UserSchema = new Schema(
     passwordHash: { type: String, required: true },
     name: { type: String, required: true, trim: true },
     onboarded: { type: Boolean, default: false },
+    /** Bumped on password reset; tokens carrying an older version stop working. */
+    tokenVersion: { type: Number, default: 0 },
+    /** Pending password reset: bcrypt hash of the emailed code, expiry, and wrong guesses so far. */
+    reset: {
+      codeHash: String,
+      expiresAt: Date,
+      attempts: { type: Number, default: 0 },
+    },
+    /** Health disclaimer accepted (shown during onboarding). */
+    disclaimerAcceptedAt: Date,
+    /** Consent to send this user's data to the third-party AI provider for coaching. */
+    aiConsentAt: Date,
+    /** Consent to send food photos to the photo-recognition provider. */
+    photoConsentAt: Date,
     profile: {
       sex: { type: String, enum: ["male", "female"] },
       birthYear: Number,
@@ -159,3 +173,23 @@ const CoachMessageSchema = new Schema(
   { timestamps: true },
 );
 export const CoachMessage = mongoose.model("CoachMessage", CoachMessageSchema);
+
+// ---------- AI coach usage (only for the daily limit; auto-deleted after 2 days, no message text stored) ----------
+// Separate from CoachMessage so clearing the chat doesn't reset the limit.
+const CoachUseSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 48 },
+  },
+);
+export const CoachUse = mongoose.model("CoachUse", CoachUseSchema);
+
+// ---------- Photo scans (only for the daily limit; auto-deleted after 2 days, no image stored) ----------
+const PhotoScanSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    provider: String,
+    createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 48 },
+  },
+);
+export const PhotoScan = mongoose.model("PhotoScan", PhotoScanSchema);

@@ -1,0 +1,31 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-YOUR-SERVER/api"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-YOUR-SERVER/api",
+        "EXPO_PUBLIC_PRIVACY_URL": "https://REPLACE-WITH-YOUR-SITE/privacy",
+        "EXPO_PUBLIC_TERMS_URL": "https://REPLACE-WITH-YOUR-SITE/terms",
+        "EXPO_PUBLIC_SUPPORT_EMAIL": "support@REPLACE-WITH-YOUR-DOMAIN"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

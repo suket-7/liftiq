@@ -80,6 +80,9 @@ export default function FoodTab() {
               <T variant="h3">{m.label}</T>
               <Row>
                 <T variant="small">{kcal} kcal</T>
+                <Pressable hitSlop={10} accessibilityLabel={`Log ${m.label} from a photo`} onPress={() => router.push(`/food/photo?meal=${m.key}&date=${date}`)}>
+                  <Ionicons name="camera" size={26} color={colors.primary} />
+                </Pressable>
                 <Pressable hitSlop={10} onPress={() => router.push(`/food/add?meal=${m.key}&date=${date}`)}>
                   <Ionicons name="add-circle" size={28} color={colors.primary} />
                 </Pressable>

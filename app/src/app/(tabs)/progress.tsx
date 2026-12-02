@@ -2,8 +2,9 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Platform, useWindowDimensions } from "react-native";
 import { BarChart, Button, Card, Chips, Input, LineChart, Row, Screen, T } from "@/components/ui";
-import { api, type WeightPoint } from "@/lib/api";
+import { api, type User, type WeightPoint } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { HEALTH_NOTICE, openUrl, PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "@/lib/legal";
 import { localDate, shortDay, shiftDate } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
 import { colors } from "@/lib/theme";
@@ -25,7 +26,13 @@ export default function Progress() {
   const date = localDate();
   const { width } = useWindowDimensions();
   const chartW = width - 66;
-  const { user, logout } = useAuth();
+  const { user, logout, setUser } = useAuth();
+
+  function revokeAi() {
+    api<{ user: User }>("PUT", "/me/ai-consent", { consent: false })
+      .then((r) => { setUser(r.user); Alert.alert("Done", "The AI coach will ask again before it reads your data."); })
+      .catch((e: Error) => Alert.alert("Couldn't save", e.message));
+  }
   const weight = useApi<WeightResponse>(`/weight?date=${date}&days=60`);
   const steps = useApi<{ days: { date: string; steps: number }[] }>(`/steps?date=${date}`);
   const lifts = useApi<{ lifts: Lift[] }>("/stats/lifts");
@@ -124,7 +131,19 @@ export default function Progress() {
         <T variant="h3">Account</T>
         <T variant="small">{user?.name} · {user?.email}</T>
         <Button title="Edit profile & plan" variant="secondary" onPress={() => router.push("/onboarding")} />
+        {user?.aiConsent ? (
+          <Button title="Stop sharing my data with the AI coach" variant="secondary" onPress={revokeAi} />
+        ) : null}
         <Button title="Log out" variant="danger" onPress={() => void logout().then(() => router.replace("/login"))} />
+      </Card>
+
+      <Card>
+        <T variant="h3">Help & legal</T>
+        <T variant="small">{HEALTH_NOTICE}</T>
+        {PRIVACY_URL ? <Button title="Privacy policy" variant="ghost" onPress={() => openUrl(PRIVACY_URL)} /> : null}
+        {TERMS_URL ? <Button title="Terms of use" variant="ghost" onPress={() => openUrl(TERMS_URL)} /> : null}
+        {SUPPORT_EMAIL ? <Button title="Contact support" variant="ghost" onPress={() => openUrl(`mailto:${SUPPORT_EMAIL}`)} /> : null}
+        <Button title="Delete account" variant="danger" onPress={() => router.push("/delete-account")} />
       </Card>
     </Screen>
   );

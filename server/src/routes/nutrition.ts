@@ -1,16 +1,27 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import type { QueryFilter } from "mongoose";
 import { z } from "zod";
+import { config } from "../config";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { Food, FoodLog, NUTRIENT_KEYS, type Nutrients } from "../models";
+import { Food, FoodLog, NUTRIENT_KEYS, PhotoScan, type Nutrients } from "../models";
 import { dateParam } from "../services/dates";
 import { scaleNutrients, sumNutrients } from "../services/nutrition";
+import { analyzePhoto, photoEnabled, providerLabel, sharesForTraining } from "../services/photo";
 import { targetsFor } from "../services/snapshot";
 
 const r = Router();
 r.use(auth);
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Foods this user may open and log: shared foods, their own, and barcode products (shared by design). */
+const accessible = (req: Request) => ({ $or: [{ source: { $ne: "user" as const } }, { createdBy: me(req)._id }, { barcode: { $exists: true } }] });
+
+/** Hides who added a food; flags barcode products typed in by another user so the app can ask for a label check. */
+function publicFood<F extends { source?: string | null; createdBy?: unknown }>(req: Request, food: F) {
+  const { createdBy, ...rest } = food;
+  return { ...rest, communityAdded: food.source === "user" && String(createdBy) !== String(me(req)._id) };
+}
 
 const dietFilter = (diet?: string): QueryFilter<unknown> => {
   if (diet === "veg") return { diet: "veg" };
@@ -46,7 +57,12 @@ r.get("/foods/recent", async (req, res) => {
   ]);
   const foods = await Food.find({ _id: { $in: recent.map((x) => x._id) } }).lean();
   const byId = new Map(foods.map((f) => [String(f._id), f]));
-  res.json({ recent: recent.map((x) => ({ food: byId.get(String(x._id)), grams: x.lastGrams, servingLabel: x.lastServing, quantity: x.lastQty })).filter((x) => x.food) });
+  res.json({
+    recent: recent.flatMap((x) => {
+      const food = byId.get(String(x._id));
+      return food ? [{ food: publicFood(req, food), grams: x.lastGrams, servingLabel: x.lastServing, quantity: x.lastQty }] : [];
+    }),
+  });
 });
 
 /** Open Food Facts reports nutrients per 100 g in grams; convert to our units. */
@@ -63,8 +79,11 @@ function fromOpenFoodFacts(n: Record<string, number | undefined>): Nutrients {
 r.get("/foods/barcode/:code", async (req, res) => {
   const code = req.params.code.replace(/\D/g, "");
   if (code.length < 8 || code.length > 14) throw new HttpError(400, "Invalid barcode");
-  const existing = await Food.findOne({ barcode: code }).lean();
-  if (existing) return res.json({ food: existing });
+  // Prefer the user's own entry, then Open Food Facts, then one another user typed in.
+  const existing = (await Food.findOne({ barcode: code, createdBy: me(req)._id }).lean())
+    ?? (await Food.findOne({ barcode: code, source: { $ne: "user" } }).lean())
+    ?? (await Food.findOne({ barcode: code }).lean());
+  if (existing) return res.json({ food: publicFood(req, existing) });
 
   let product: { product_name?: string; brands?: string; nutriments?: Record<string, number>; serving_quantity?: number; serving_size?: string } | undefined;
   try {
@@ -93,9 +112,9 @@ r.get("/foods/barcode/:code", async (req, res) => {
 
 r.get("/foods/:id", async (req, res) => {
   if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new HttpError(400, "Invalid id");
-  const food = await Food.findById(req.params.id).lean();
-  if (!food || (food.source === "user" && String(food.createdBy) !== String(me(req)._id))) throw new HttpError(404, "Food not found");
-  res.json({ food });
+  const food = await Food.findOne({ _id: req.params.id, ...accessible(req) }).lean();
+  if (!food) throw new HttpError(404, "Food not found");
+  res.json({ food: publicFood(req, food) });
 });
 
 const nutrientsSchema = z.object(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, z.number().min(0).max(k === "kcal" ? 950 : 100000).default(0)])) as Record<(typeof NUTRIENT_KEYS)[number], z.ZodDefault<z.ZodNumber>>);
@@ -111,6 +130,9 @@ r.post("/foods", async (req, res) => {
     servingGrams: z.number().positive().max(2000).optional(),
     servingLabel: z.string().trim().max(40).optional(),
   }), req.body);
+  if (body.per100g.protein + body.per100g.carbs + body.per100g.fat > 105) {
+    throw new HttpError(400, "Protein, carbs and fat add up to more than 100 g per 100 g. Check that you used the per 100 g column.");
+  }
   const servings = [{ label: "grams", grams: 1 }];
   if (body.servingGrams) servings.unshift({ label: body.servingLabel || "1 serving", grams: body.servingGrams });
   const food = await Food.create({ ...body, category: "My foods", servings, source: "user", createdBy: me(req)._id });
@@ -134,7 +156,7 @@ r.post("/nutrition/log", async (req, res) => {
     servingLabel: z.string().max(80),
     quantity: z.number().positive().max(5000),
   }), req.body);
-  const food = await Food.findById(body.foodId).lean();
+  const food = await Food.findOne({ _id: body.foodId, ...accessible(req) }).lean();
   if (!food) throw new HttpError(404, "Food not found");
   const serving = food.servings.find((s) => s.label === body.servingLabel) ?? { label: "grams", grams: 1 };
   const grams = Math.round((serving.grams ?? 1) * body.quantity * 10) / 10;
@@ -145,6 +167,110 @@ r.post("/nutrition/log", async (req, res) => {
     nutrients: scaleNutrients(food.per100g as Nutrients, grams),
   });
   res.status(201).json({ entry: entry.toObject() });
+});
+
+// ---------- Photo food logging ----------
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function photoStatus(req: Request) {
+  const used = await PhotoScan.countDocuments({ user: me(req)._id, createdAt: { $gte: new Date(Date.now() - DAY_MS) } });
+  return {
+    enabled: photoEnabled(), provider: providerLabel(), sharesForTraining: sharesForTraining(),
+    consent: Boolean(me(req).photoConsentAt), remaining: Math.max(0, config.photoDailyLimit - used), dailyLimit: config.photoDailyLimit,
+  };
+}
+
+r.get("/foods/photo/status", async (req, res) => {
+  res.json(await photoStatus(req));
+});
+
+/** Best database match for a name the AI gave, or null. Prefers exact, then starts-with, then shortest name. */
+async function matchFood(req: Request, terms: string[]) {
+  const visibility = { $or: [{ source: { $ne: "user" } }, { createdBy: me(req)._id }] };
+  for (const term of terms.map((t) => t.trim()).filter((t) => t.length >= 2).slice(0, 5)) {
+    const rx = new RegExp(escapeRegex(term), "i");
+    const query: QueryFilter<unknown> = { $and: [visibility, { $or: [{ name: rx }, { aliases: rx }] }] };
+    const foods = await Food.find(query).limit(15).lean();
+    if (!foods.length) continue;
+    const t = term.toLowerCase();
+    const score = (f: (typeof foods)[number]) => {
+      const names = [f.name, ...(f.aliases ?? [])].map((n) => n.toLowerCase());
+      return names.includes(t) ? 0 : names.some((n) => n.startsWith(t)) ? 1 : 2;
+    };
+    foods.sort((a, b) => score(a) - score(b) || a.name.length - b.name.length);
+    return foods[0];
+  }
+  return null;
+}
+
+r.post("/foods/photo", async (req, res) => {
+  const body = parse(z.object({
+    image: z.string().min(100).max(7_000_000), // base64; the app resizes photos to ~1024 px first
+    mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),
+  }), req.body);
+  const status = await photoStatus(req);
+  if (!status.enabled) throw new HttpError(503, "Photo logging isn't set up on the server yet.");
+  if (!status.consent) throw new HttpError(403, "Please allow photo recognition first");
+  if (status.remaining <= 0) throw new HttpError(429, `You've used all ${status.dailyLimit} photo scans for today. Search or scan a barcode instead.`);
+
+  const scan = await PhotoScan.create({ user: me(req)._id, provider: config.photoProvider });
+  let result;
+  try {
+    result = await analyzePhoto(body.image, body.mimeType);
+  } catch (e) {
+    await PhotoScan.deleteOne({ _id: scan._id }); // failed scans don't count toward the daily limit
+    throw e;
+  }
+  const items = await Promise.all(result.items.slice(0, 12).map(async (it) => ({
+    name: it.name,
+    grams: Math.max(1, Math.round(it.grams)),
+    confidence: it.confidence,
+    food: await matchFood(req, [it.name, ...it.searchTerms]),
+    estimate: it.per100g,
+  })));
+  res.json({ items, notes: result.notes, remaining: status.remaining - 1 });
+});
+
+/** Logs the items the user reviewed. Matched foods use database values; others use the AI's estimate. */
+r.post("/nutrition/log-photo", async (req, res) => {
+  const est = z.object({
+    kcal: z.number().min(0).max(950), protein: z.number().min(0).max(100), carbs: z.number().min(0).max(100),
+    fat: z.number().min(0).max(100), fiber: z.number().min(0).max(100),
+  });
+  const body = parse(z.object({
+    date: dateSchema,
+    meal: z.enum(["breakfast", "lunch", "snacks", "dinner"]),
+    items: z.array(z.object({
+      foodId: z.string().regex(/^[a-f0-9]{24}$/).optional(),
+      name: z.string().trim().min(1).max(120),
+      grams: z.number().positive().max(3000),
+      estimate: est.optional(),
+    })).min(1).max(12),
+  }), req.body);
+
+  const docs = [];
+  for (const it of body.items) {
+    const food = it.foodId ? await Food.findOne({ _id: it.foodId, ...accessible(req) }).lean() : null;
+    if (food) {
+      docs.push({
+        user: me(req)._id, date: body.date, meal: body.meal, food: food._id,
+        foodName: food.brand ? `${food.name} (${food.brand})` : food.name,
+        grams: it.grams, servingLabel: "grams", quantity: it.grams,
+        nutrients: scaleNutrients(food.per100g as Nutrients, it.grams),
+      });
+    } else if (it.estimate) {
+      const per100g = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (it.estimate as Record<string, number>)[k] ?? 0])) as Nutrients;
+      docs.push({
+        user: me(req)._id, date: body.date, meal: body.meal,
+        foodName: `${it.name} (photo estimate)`, grams: it.grams, servingLabel: "grams", quantity: it.grams,
+        nutrients: scaleNutrients(per100g, it.grams),
+      });
+    } else {
+      throw new HttpError(400, `No nutrition data for "${it.name}"`);
+    }
+  }
+  const entries = await FoodLog.insertMany(docs);
+  res.status(201).json({ count: entries.length });
 });
 
 r.delete("/nutrition/log/:id", async (req, res) => {

@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, View } from "react-native";
 import { Button, Input, Screen, T } from "@/components/ui";
 import { API_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { openUrl, PRIVACY_URL, TERMS_URL } from "@/lib/legal";
 import { colors } from "@/lib/theme";
 
 export default function Login() {
@@ -41,12 +42,23 @@ export default function Login() {
         <Input label="Password" value={password} onChangeText={setPassword} placeholder={mode === "register" ? "At least 8 characters" : "Password"} secureTextEntry />
         {error ? <T color={colors.danger}>{error}</T> : null}
         <Button title={mode === "register" ? "Create account" : "Log in"} onPress={submit} loading={busy} disabled={!email || !password || (mode === "register" && !name)} />
+        {mode === "login" ? (
+          <Button variant="ghost" title="Forgot password?" onPress={() => router.push(`/forgot?email=${encodeURIComponent(email.trim())}`)} />
+        ) : null}
         <Button
           variant="ghost"
           title={mode === "register" ? "I already have an account" : "Create a new account"}
           onPress={() => { setMode(mode === "register" ? "login" : "register"); setError(null); }}
         />
-        <T variant="small" style={{ textAlign: "center", marginTop: 24 }} color={colors.faint}>Server: {API_URL}</T>
+        {mode === "register" && (PRIVACY_URL || TERMS_URL) ? (
+          <T variant="small" style={{ textAlign: "center" }} color={colors.faint}>
+            By creating an account you agree to the{" "}
+            {TERMS_URL ? <T variant="small" color={colors.primary} onPress={() => openUrl(TERMS_URL)}>Terms</T> : null}
+            {TERMS_URL && PRIVACY_URL ? " and " : null}
+            {PRIVACY_URL ? <T variant="small" color={colors.primary} onPress={() => openUrl(PRIVACY_URL)}>Privacy Policy</T> : null}.
+          </T>
+        ) : null}
+        {__DEV__ ? <T variant="small" style={{ textAlign: "center", marginTop: 24 }} color={colors.faint}>Server: {API_URL}</T> : null}
       </Screen>
     </KeyboardAvoidingView>
   );

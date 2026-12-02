@@ -24,20 +24,22 @@ export function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T>
   return r.data;
 }
 
-export const signToken = (userId: string) => jwt.sign({ sub: userId }, config.jwtSecret, { expiresIn: "60d" });
+export const signToken = (user: { _id: unknown; tokenVersion?: number | null }) =>
+  jwt.sign({ sub: String(user._id), ver: user.tokenVersion ?? 0 }, config.jwtSecret, { expiresIn: "60d" });
 
 export async function auth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) throw new HttpError(401, "Not logged in");
-  let sub: string;
+  let payload: { sub: string; ver?: number };
   try {
-    sub = (jwt.verify(token, config.jwtSecret) as { sub: string }).sub;
+    payload = jwt.verify(token, config.jwtSecret) as { sub: string; ver?: number };
   } catch {
     throw new HttpError(401, "Session expired - please log in again");
   }
-  const user = await User.findById(sub).lean<UserDoc>();
+  const user = await User.findById(payload.sub).lean<UserDoc>();
   if (!user) throw new HttpError(401, "Account not found");
+  if ((payload.ver ?? 0) !== (user.tokenVersion ?? 0)) throw new HttpError(401, "Your password was changed - please log in again");
   req.user = user;
   next();
 }
@@ -49,6 +51,11 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (err && typeof err === "object" && "code" in err && (err as { code: unknown }).code === 11000) {
     return res.status(409).json({ error: "Already exists" });
   }
+  // Bad ids in URLs, and body-parser errors (malformed JSON, oversized body), are the client's fault.
+  const e = (err ?? {}) as { name?: string; status?: number; expose?: boolean };
+  if (e.name === "CastError") return res.status(400).json({ error: "Invalid id" });
+  if (e.expose && e.status === 413) return res.status(413).json({ error: "That request is too large" });
+  if (e.expose && e.status && e.status >= 400 && e.status < 500) return res.status(e.status).json({ error: "Invalid request" });
   console.error(err);
   res.status(500).json({ error: "Something went wrong" });
 }

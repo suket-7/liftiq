@@ -1,6 +1,8 @@
 import os from "node:os";
 import cors from "cors";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
+import helmet from "helmet";
 import { config } from "./config";
 import { SEED_FOODS } from "./data/foods";
 import { connectDb } from "./db";
@@ -31,7 +33,18 @@ async function main() {
   await seedFoods();
 
   const app = express();
-  app.use(cors());
+  // Hosts like Render/Railway/Fly sit behind one proxy; trust it so rate limits see the real client IP.
+  if (config.isProd) app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+  app.use(helmet());
+  // The mobile app sends no Origin header, so CORS only affects browsers (e.g. a future web app).
+  app.use(cors(config.corsOrigins.length ? { origin: config.corsOrigins } : {}));
+  // Overall flood protection. Generous because many phones can share one mobile-carrier IP address.
+  app.use("/api", rateLimit({
+    windowMs: 60_000, limit: 600, standardHeaders: "draft-8", legacyHeaders: false,
+    message: { error: "Too many requests. Please wait a minute and try again." },
+  }));
+  app.use("/api/foods/photo", express.json({ limit: "8mb" })); // photos (base64); everything else stays small
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/health", (_req, res) => res.json({ ok: true, coach: getCoach().name }));

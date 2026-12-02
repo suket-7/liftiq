@@ -1,15 +1,21 @@
 import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, setAuthToken, setUnauthorizedHandler, type User } from "./api";
+import { api, ApiError, setAuthToken, setUnauthorizedHandler, type User } from "./api";
+import { clearDrafts } from "./workoutDraft";
 
 const TOKEN_KEY = "liftiq_token";
 
 interface AuthState {
   ready: boolean;
+  /** Set when a saved session couldn't be checked at launch (e.g. no internet). The session is kept. */
+  startError: string | null;
+  retryStart(): void;
   user: User | null;
   login(email: string, password: string): Promise<void>;
   register(name: string, email: string, password: string): Promise<void>;
   logout(): Promise<void>;
+  resetPassword(email: string, code: string, password: string): Promise<void>;
+  deleteAccount(password: string): Promise<void>;
   setUser(u: User): void;
 }
 
@@ -18,6 +24,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
 
   const logout = useCallback(async () => {
     setAuthToken(null);
@@ -25,23 +32,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
   }, []);
 
+  const [attempt, setAttempt] = useState(0); // bumped by retryStart
   useEffect(() => {
     setUnauthorizedHandler(() => void logout());
     (async () => {
-      const token = await SecureStore.getItemAsync(TOKEN_KEY);
-      if (token) {
-        setAuthToken(token);
-        try {
+      try {
+        const token = await SecureStore.getItemAsync(TOKEN_KEY);
+        if (token) {
+          setAuthToken(token);
           const { user } = await api<{ user: User }>("GET", "/me");
           setUser(user);
-        } catch {
-          // Server unreachable or token expired: show the login screen.
-          setAuthToken(null);
+        }
+      } catch (e) {
+        // A 401 means the session really ended (api() already logged out). Anything else: keep it and offer a retry.
+        if (!(e instanceof ApiError && e.status === 401)) {
+          setStartError((e as Error).message);
+          return;
         }
       }
       setReady(true);
     })();
-  }, [logout]);
+  }, [logout, attempt]);
+
+  const retryStart = useCallback(() => {
+    setStartError(null);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const finish = async (token: string, u: User) => {
     await SecureStore.setItemAsync(TOKEN_KEY, token);
@@ -51,6 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthState>(() => ({
     ready,
+    startError,
+    retryStart,
     user,
     setUser,
     logout,
@@ -62,7 +80,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const r = await api<{ token: string; user: User }>("POST", "/auth/register", { name, email, password });
       await finish(r.token, r.user);
     },
-  }), [ready, user, logout]);
+    async resetPassword(email, code, password) {
+      const r = await api<{ token: string; user: User }>("POST", "/auth/reset", { email, code, password });
+      await finish(r.token, r.user);
+    },
+    async deleteAccount(password) {
+      await api("DELETE", "/me", { password });
+      await clearDrafts();
+      await logout();
+    },
+  }), [ready, startError, retryStart, user, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

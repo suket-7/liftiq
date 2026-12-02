@@ -29,7 +29,15 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow LiftIQ to use your camera to scan food barcodes."
+          "cameraPermission": "Allow LiftIQ to use your camera to scan food barcodes and photograph your meals."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow LiftIQ to open photos of your meals so it can log the food in them.",
+          "cameraPermission": "Allow LiftIQ to use your camera to scan food barcodes and photograph your meals.",
+          "microphonePermission": false
         }
       ],
       [

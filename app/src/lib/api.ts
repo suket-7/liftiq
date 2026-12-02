@@ -31,7 +31,9 @@ export async function api<T = any>(method: "GET" | "POST" | "PUT" | "DELETE", pa
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, `Can't reach the server at ${API_URL}. Is it running, and is your phone on the same Wi-Fi?`);
+    throw new ApiError(0, __DEV__
+      ? `Can't reach the server at ${API_URL}. Is it running, and is your phone on the same Wi-Fi?`
+      : "Can't reach LiftIQ. Check your internet connection and try again.");
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -62,7 +64,11 @@ export interface Profile {
   sleepGoalHours?: number;
 }
 
-export interface User { id: string; name: string; email: string; onboarded: boolean; profile?: Profile }
+export interface User { id: string; name: string; email: string; onboarded: boolean; profile?: Profile; disclaimerAccepted?: boolean; aiConsent?: boolean; photoConsent?: boolean }
+
+export interface PhotoEstimate { kcal: number; protein: number; carbs: number; fat: number; fiber: number }
+export interface PhotoItem { name: string; grams: number; confidence: "high" | "medium" | "low"; food: Food | null; estimate: PhotoEstimate }
+export interface PhotoStatus { enabled: boolean; provider: string; sharesForTraining: boolean; consent: boolean; remaining: number; dailyLimit: number }
 
 export interface MicroTarget { amount: number; unit: string; kind: "min" | "max"; label: string }
 export interface Targets {
@@ -91,7 +97,7 @@ export interface Exercise { id: string; name: string; primary: string[]; seconda
 
 export interface Food {
   _id: string; name: string; brand?: string; category?: string; diet?: string;
-  per100g: Nutrients; servings: { label: string; grams: number }[]; source: string; barcode?: string;
+  per100g: Nutrients; servings: { label: string; grams: number }[]; source: string; barcode?: string; communityAdded?: boolean;
 }
 export interface FoodEntry { _id: string; date: string; meal: Meal; foodName: string; grams: number; servingLabel?: string; quantity?: number; nutrients: Nutrients }
 export type Meal = "breakfast" | "lunch" | "snacks" | "dinner";

@@ -65,7 +65,7 @@ const mock: CoachProvider = {
       lines.push(top.length ? "Here's what stands out in your data:" : "Your numbers look on track. Keep logging and I'll flag anything that changes.");
       for (const i of top) lines.push(`- ${i.title}: ${i.text}`);
     }
-    lines.push("\n(Basic coach mode. Add an API key on the server for full conversational answers.)");
+    if (!config.isProd) lines.push("\n(Basic coach mode. Add an API key on the server for full conversational answers.)");
     return lines.join("\n\n");
   },
 };

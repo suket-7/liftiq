@@ -1,9 +1,12 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
+import { Pressable } from "react-native";
 import { Button, Card, Chips, Input, Screen, T } from "@/components/ui";
 import { api, type Profile, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { localDate } from "@/lib/date";
+import { HEALTH_NOTICE } from "@/lib/legal";
 import { colors } from "@/lib/theme";
 
 const PROGRAMS = [
@@ -29,6 +32,8 @@ export default function Onboarding() {
   const [weight, setWeight] = useState(p.weightKg ? String(p.weightKg) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const needsNotice = !user?.disclaimerAccepted;
+  const [accepted, setAccepted] = useState(false);
 
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setForm((f) => ({ ...f, [k]: v }));
   const programId = form.programId ?? recommendProgram(form.experience, form.trainingDaysPerWeek);
@@ -39,7 +44,7 @@ export default function Onboarding() {
     setError(null);
     try {
       const { user: updated } = await api<{ user: User }>("PUT", "/profile", {
-        ...form, programId, date: localDate(),
+        ...form, programId, date: localDate(), ...(needsNotice ? { acceptDisclaimer: true } : {}),
         birthYear: Number(birthYear), heightCm: Number(height), weightKg: Number(weight.replace(",", ".")),
       });
       setUser(updated);
@@ -95,8 +100,19 @@ export default function Onboarding() {
         <Chips options={PROGRAMS.map((pr) => ({ label: pr.label, value: pr.id }))} value={programId} onChange={(v) => set("programId", v)} />
       </Card>
 
+      {needsNotice ? (
+        <Card>
+          <T variant="h3">Health notice</T>
+          <T variant="small">{HEALTH_NOTICE}</T>
+          <Pressable onPress={() => setAccepted((a) => !a)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
+            <Ionicons name={accepted ? "checkbox" : "square-outline"} size={24} color={accepted ? colors.primary : colors.muted} />
+            <T style={{ flex: 1 }}>I understand and I&apos;m at least 13 years old</T>
+          </Pressable>
+        </Card>
+      ) : null}
+
       {error ? <T color={colors.danger}>{error}</T> : null}
-      <Button title="Build my plan" onPress={save} loading={busy} disabled={!valid} />
+      <Button title="Build my plan" onPress={save} loading={busy} disabled={!valid || (needsNotice && !accepted)} />
     </Screen>
   );
 }

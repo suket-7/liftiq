@@ -22,7 +22,7 @@ export default function AddFood() {
 
   useEffect(() => {
     api<{ recent: typeof recent }>("GET", "/foods/recent").then((r) => setRecent(r.recent)).catch(() => {});
-    if (params.foodId) api<{ food: Food }>("GET", `/foods/${params.foodId}`).then((r) => pick(r.food)).catch(() => {});
+    if (params.foodId) api<{ food: Food }>("GET", `/foods/${params.foodId}`).then((r) => pick(r.food)).catch((e: Error) => Alert.alert("Couldn't open this food", e.message));
   }, [params.foodId]);
 
   // Debounced search.
@@ -66,6 +66,12 @@ export default function AddFood() {
         <Pressable onPress={() => setSelected(null)}><Row><Ionicons name="chevron-back" size={18} color={colors.accent} /><T color={colors.accent}>Back to search</T></Row></Pressable>
         <T variant="h2">{selected.name}</T>
         {selected.brand ? <T variant="small">{selected.brand}</T> : null}
+        {selected.communityAdded ? (
+          <>
+            <T variant="small" color={colors.warn}>Added by another user and not verified. Check it against the packet.</T>
+            <Button title="Values wrong? Add your own" variant="ghost" onPress={() => router.push(`/food/custom?meal=${meal}&date=${date}&barcode=${selected.barcode ?? ""}&replace=1`)} />
+          </>
+        ) : null}
         <Card>
           <T variant="label">Meal</T>
           <Chips options={[{ label: "Breakfast", value: "breakfast" }, { label: "Lunch", value: "lunch" }, { label: "Snacks", value: "snacks" }, { label: "Dinner", value: "dinner" }]} value={meal} onChange={(v) => setMeal(v as Meal)} />
@@ -99,6 +105,9 @@ export default function AddFood() {
         </View>
         <Pressable onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
           <Ionicons name="barcode-outline" size={26} color="#05210F" />
+        </Pressable>
+        <Pressable accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="camera-outline" size={26} color="#05210F" />
         </Pressable>
       </Row>
       <Chips options={[{ label: "Matches my diet", value: "diet" }, { label: "All foods", value: "all" }]} value={dietOnly ? "diet" : "all"} onChange={(v) => setDietOnly(v === "diet")} />

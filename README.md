@@ -65,9 +65,34 @@ in `server/.data` (no install needed). To use something else, set `MONGODB_URI`:
 COACH_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
 COACH_MODEL=claude-opus-5-5
+COACH_DAILY_LIMIT=30        # messages per user per 24 hours
 ```
 
 Restart the server after changing `.env`. The key stays on the server and never ships in the app.
+
+## Going live (App Store / Play Store)
+
+**Server.** Host `server/` on any Node host (Render, Railway, Fly.io) with start command `npm start` and these settings:
+
+| Variable | Value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `MONGODB_URI` | MongoDB Atlas connection string |
+| `JWT_SECRET` | random string, 32+ characters |
+| `RESEND_API_KEY`, `EMAIL_FROM` | for password-reset emails ([resend.com](https://resend.com)) |
+
+In production the server refuses to start if any of these are missing.
+
+**App.** In `app/eas.json`, replace the `REPLACE-WITH-...` values with your server URL, privacy policy URL, terms URL and support email. Then build and submit:
+
+```sh
+cd app
+npx eas-cli@latest build --platform all --profile production
+npx eas-cli@latest submit --platform all
+```
+
+Store review needs these, and the app now has them: in-app account deletion (Progress → Delete account),
+password reset, a health notice accepted during onboarding, and consent before the AI coach sends data to Anthropic.
 
 ## Where the science lives
 
@@ -90,4 +115,4 @@ Food values are estimates from IFCT 2017 and USDA. Verify against the official I
   until a development build adds Health Connect.
 - **Apple Health / Health Connect, App Store builds:** need an EAS development build and an Apple
   Developer account.
-- **Not built yet:** form-check video analysis, photo food logging, Hindi UI, payments.
+- **Not built yet:** form-check video analysis, Hindi UI, payments.

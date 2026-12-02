@@ -18,7 +18,7 @@ const FIELDS = [
 
 /** Enter a packaged food from its label. Indian labels (FSSAI) list values per 100 g. */
 export default function CustomFood() {
-  const { barcode, meal, date } = useLocalSearchParams<{ barcode?: string; meal?: string; date?: string }>();
+  const { barcode, meal, date, replace } = useLocalSearchParams<{ barcode?: string; meal?: string; date?: string; replace?: string }>();
   const [name, setName] = useState("");
   const [brand, setBrand] = useState("");
   const [diet, setDiet] = useState<"veg" | "egg" | "nonveg">("veg");
@@ -47,7 +47,7 @@ export default function CustomFood() {
 
   return (
     <Screen>
-      {barcode ? <T color={colors.warn}>{`Barcode ${barcode} isn't in our database yet. Add it once from the label and it's saved for next time.`}</T> : null}
+      {barcode ? <T color={colors.warn}>{replace ? "Enter the values from your packet. Your version is used the next time you scan it." : `Barcode ${barcode} isn't in our database yet. Add it once from the label and it's saved for next time.`}</T> : null}
       <Card>
         <Input label="Product name" value={name} onChangeText={setName} placeholder="e.g. Protein bar, chocolate" />
         <Input label="Brand (optional)" value={brand} onChangeText={setBrand} />

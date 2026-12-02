@@ -1,9 +1,11 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Chips, T } from "@/components/ui";
-import { api } from "@/lib/api";
+import { Button, Card, Chips, T } from "@/components/ui";
+import { api, type User } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { openUrl, PRIVACY_URL } from "@/lib/legal";
 import { localDate } from "@/lib/date";
 import { colors } from "@/lib/theme";
 
@@ -24,6 +26,21 @@ export default function Coach() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const list = useRef<FlatList<Msg>>(null);
+  const { user, setUser } = useAuth();
+  const [consenting, setConsenting] = useState(false);
+  const needsConsent = provider !== "" && provider !== "mock" && !user?.aiConsent;
+
+  async function setConsent(consent: boolean) {
+    setConsenting(true);
+    try {
+      const r = await api<{ user: User }>("PUT", "/me/ai-consent", { consent });
+      setUser(r.user);
+    } catch (e) {
+      Alert.alert("Couldn't save", (e as Error).message);
+    } finally {
+      setConsenting(false);
+    }
+  }
 
   useEffect(() => {
     api<{ messages: Msg[]; provider: string }>("GET", "/coach/messages").then((r) => { setMessages(r.messages); setProvider(r.provider); }).catch(() => {});
@@ -56,8 +73,20 @@ export default function Coach() {
         ListHeaderComponent={
           <View style={{ gap: 10, marginBottom: 8 }}>
             <T color={colors.muted}>Your coach reads your training, food, sleep and weight data. Ask anything about lifting, nutrition or recovery.</T>
+            <T variant="small" color={colors.faint}>Not medical advice. For pain, injury or health conditions, see a doctor or physiotherapist.</T>
             {provider === "mock" ? <T variant="small" color={colors.warn}>Basic mode: answers are rule-based until an AI key is added on the server.</T> : null}
-            {messages.length === 0 ? <Chips options={STARTERS.map((s) => ({ label: s, value: s }))} value={null} onChange={send} /> : null}
+            {needsConsent ? (
+              <Card>
+                <T variant="h3">Allow the AI coach?</T>
+                <T variant="small">
+                  To answer, LiftIQ sends your messages and a summary of your data (profile, workouts, food, sleep, steps and weight) to Anthropic,
+                  which runs the Claude AI model. You can turn this off any time in Progress → Account.
+                </T>
+                <Button title="Allow and continue" onPress={() => void setConsent(true)} loading={consenting} />
+                {PRIVACY_URL ? <Button title="Read the privacy policy" variant="ghost" onPress={() => openUrl(PRIVACY_URL)} /> : null}
+              </Card>
+            ) : null}
+            {messages.length === 0 && !needsConsent ? <Chips options={STARTERS.map((s) => ({ label: s, value: s }))} value={null} onChange={send} /> : null}
           </View>
         }
         renderItem={({ item }) => (
@@ -70,7 +99,7 @@ export default function Coach() {
         )}
         ListFooterComponent={sending ? <ActivityIndicator color={colors.primary} style={{ marginTop: 8, alignSelf: "flex-start" }} /> : undefined}
       />
-      <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: 12 + insets.bottom, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card }}>
+      {needsConsent ? null : <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: 12 + insets.bottom, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card }}>
         <TextInput
           value={text}
           onChangeText={setText}
@@ -82,7 +111,7 @@ export default function Coach() {
         <Pressable onPress={() => send(text)} disabled={!text.trim() || sending} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: text.trim() ? colors.primary : colors.cardAlt, alignItems: "center", justifyContent: "center", alignSelf: "flex-end" }}>
           <Ionicons name="arrow-up" size={22} color={text.trim() ? "#05210F" : colors.faint} />
         </Pressable>
-      </View>
+      </View>}
     </KeyboardAvoidingView>
   );
 }
