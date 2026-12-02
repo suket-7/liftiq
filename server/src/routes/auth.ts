@@ -128,7 +128,7 @@ r.put("/me/photo-consent", auth, async (req, res) => {
 const profileSchema = z.object({
   date: dateSchema,
   sex: z.enum(["male", "female"]),
-  birthYear: z.number().int().min(1930).max(new Date().getFullYear() - 13),
+  birthYear: z.number().int().min(1930).refine((y) => y <= new Date().getFullYear() - 18, "LiftIQ is for adults aged 18 and over"),
   heightCm: z.number().min(120).max(230),
   weightKg: z.number().min(30).max(250),
   goal: z.enum(["cut", "maintain", "bulk"]),

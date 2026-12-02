@@ -13,4 +13,4 @@ export const openUrl = (url: string) => { if (url) void Linking.openURL(url); };
 export const HEALTH_NOTICE =
   "LiftIQ gives general fitness and nutrition guidance. It is not medical advice and does not diagnose or treat any condition. " +
   "Calorie targets, food values and AI coach answers are estimates. Talk to a doctor before starting a new diet or training plan, " +
-  "especially if you are pregnant, under 18, have a medical condition, or have a history of eating disorders. Stop training and seek help if you feel pain, dizziness or chest discomfort.";
+  "especially if you are pregnant, have a medical condition, or have a history of eating disorders. Stop training and seek help if you feel pain, dizziness or chest discomfort.";

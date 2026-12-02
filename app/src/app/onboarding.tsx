@@ -106,7 +106,7 @@ export default function Onboarding() {
           <T variant="small">{HEALTH_NOTICE}</T>
           <Pressable onPress={() => setAccepted((a) => !a)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
             <Ionicons name={accepted ? "checkbox" : "square-outline"} size={24} color={accepted ? colors.primary : colors.muted} />
-            <T style={{ flex: 1 }}>I understand and I&apos;m at least 13 years old</T>
+            <T style={{ flex: 1 }}>I understand and I&apos;m at least 18 years old</T>
           </Pressable>
         </Card>
       ) : null}
