@@ -79,7 +79,7 @@ Restart the server after changing `.env`. The key stays on the server and never 
 | `NODE_ENV` | `production` |
 | `MONGODB_URI` | MongoDB Atlas connection string |
 | `JWT_SECRET` | random string, 32+ characters |
-| `RESEND_API_KEY`, `EMAIL_FROM` | for password-reset emails ([resend.com](https://resend.com)) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | for verification and password-reset emails ([resend.com](https://resend.com)) |
 
 In production the server refuses to start if any of these are missing.
 
@@ -90,6 +90,9 @@ cd app
 npx eas-cli@latest build --platform all --profile production
 npx eas-cli@latest submit --platform all
 ```
+
+New users confirm their email with a code before their first login. Give store reviewers an account you have already verified,
+since they can't receive its email.
 
 Store review needs these, and the app now has them: in-app account deletion (Progress → Delete account),
 password reset, a health notice accepted during onboarding, and consent before the AI coach sends data to Anthropic.

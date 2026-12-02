@@ -26,55 +26,108 @@ const limited = (windowMinutes: number, limit: number) => rateLimit({
 const loginLimit = limited(15, 20);
 const emailLimit = limited(60, 5);
 
+const CODE_MINUTES = 15;
+const MAX_ATTEMPTS = 5;
+const RESEND_SECONDS = 60;
+const SENDS_PER_HOUR = 5;
+const codeSchema = z.string().regex(/^\d{6}$/, "enter the 6-digit code");
+const newCode = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+// In development without an email service, tell the app where the code went instead of pretending it was emailed.
+const devNotice = () => (!emailConfigured() && !config.isProd
+  ? "Email isn't set up on this server yet, so the code was printed in the server terminal (where you ran npm run dev) instead of emailed."
+  : undefined);
+
+/** Emails a verification code (at most one a minute, five an hour per account). Call only after the password was checked. */
+async function askToVerify(user: UserDoc) {
+  const now = Date.now();
+  const v = user.verify;
+  const waiting = (notice: string, sent: boolean) => ({ needsVerification: true as const, sent, notice });
+  if (v?.codeHash && v.sentAt && now - v.sentAt.getTime() < RESEND_SECONDS * 1000) {
+    return waiting("We just sent you a code. Wait a minute before asking for another.", true);
+  }
+  const sameHour = !!v?.windowStart && now - v.windowStart.getTime() < 3_600_000;
+  const sends = sameHour ? (v?.sends ?? 0) : 0;
+  if (sends >= SENDS_PER_HOUR) return waiting("Too many codes requested. Use the latest one, or try again in an hour.", false);
+
+  const code = newCode();
+  await User.updateOne({ _id: user._id }, { verify: {
+    codeHash: await bcrypt.hash(code, 10), expiresAt: new Date(now + CODE_MINUTES * 60_000), attempts: 0,
+    sentAt: new Date(now), windowStart: sameHour ? v!.windowStart : new Date(now), sends: sends + 1,
+  } });
+  try {
+    await sendEmail(user.email, "Your LiftIQ verification code",
+      `Hi ${user.name},\n\nYour LiftIQ verification code is ${code}. It expires in ${CODE_MINUTES} minutes.\n\nIf you didn't create a LiftIQ account, you can ignore this email.`);
+  } catch (e) {
+    console.error("[auth] verification email failed:", (e as Error).message);
+    await User.updateOne({ _id: user._id }, { $unset: { "verify.codeHash": 1, "verify.sentAt": 1 } });
+    return waiting("Couldn't send the email. Please try again later.", false);
+  }
+  return { needsVerification: true as const, sent: true, notice: devNotice() };
+}
+
+/** Says plainly when an email has no account. This lets someone test emails, so the routes using it are rate limited. */
+const notRegistered = () => new HttpError(404, "No LiftIQ account uses this email. Check the spelling or create an account.");
+
 const password = z.string().min(8, "at least 8 characters").max(200);
 
 r.post("/auth/register", limited(60, 10), async (req, res) => {
   const body = parse(z.object({ name: z.string().trim().min(1).max(60), email: z.email(), password }), req.body);
-  if (await User.exists({ email: body.email.toLowerCase() })) throw new HttpError(409, "An account with this email already exists");
+  if (await User.exists({ email: body.email.toLowerCase() })) throw new HttpError(409, "An account with this email already exists. Log in instead.");
   const user = await User.create({ name: body.name, email: body.email, passwordHash: await bcrypt.hash(body.password, 10) });
-  res.status(201).json({ token: signToken(user), user: publicUser(user.toObject() as UserDoc) });
+  res.status(201).json(await askToVerify(user.toObject() as UserDoc));
 });
 
 r.post("/auth/login", loginLimit, async (req, res) => {
   const body = parse(z.object({ email: z.email(), password: z.string().min(1) }), req.body);
   const user = await User.findOne({ email: body.email.toLowerCase() }).lean<UserDoc>();
+  if (!user) throw notRegistered();
+  if (!(await bcrypt.compare(body.password, user.passwordHash))) throw new HttpError(401, "Wrong password");
+  if (!user.emailVerifiedAt) return res.json(await askToVerify(user));
+  res.json({ token: signToken(user), user: publicUser(user) });
+});
+
+/** Confirms the emailed code and logs in. Needs the password too, so the code alone can't open an account. */
+r.post("/auth/verify", loginLimit, async (req, res) => {
+  const body = parse(z.object({ email: z.email(), password: z.string().min(1), code: codeSchema }), req.body);
+  const user = await User.findOne({ email: body.email.toLowerCase() }).lean<UserDoc>();
   if (!user || !(await bcrypt.compare(body.password, user.passwordHash))) throw new HttpError(401, "Wrong email or password");
+  const invalid = new HttpError(400, "That code is wrong or has expired. Request a new one.");
+  if (!user.emailVerifiedAt) {
+    // Count the guess before checking it, so parallel guesses can't exceed the limit.
+    const pending = await User.findOneAndUpdate(
+      { _id: user._id, "verify.codeHash": { $exists: true }, "verify.expiresAt": { $gt: new Date() }, "verify.attempts": { $lt: MAX_ATTEMPTS } },
+      { $inc: { "verify.attempts": 1 } }, { new: true },
+    ).lean<UserDoc>();
+    if (!pending?.verify?.codeHash || !(await bcrypt.compare(body.code, pending.verify.codeHash))) throw invalid;
+    await User.updateOne({ _id: user._id }, { $set: { emailVerifiedAt: new Date() }, $unset: { verify: 1 } });
+  }
   res.json({ token: signToken(user), user: publicUser(user) });
 });
 
 // ---------- Password reset (6-digit code by email) ----------
-const RESET_MINUTES = 15;
-const RESET_MAX_ATTEMPTS = 5;
-
 r.post("/auth/forgot", emailLimit, async (req, res) => {
   const { email } = parse(z.object({ email: z.email() }), req.body);
   const user = await User.findOne({ email: email.toLowerCase() });
-  // Same response whether or not the account exists, so this can't be used to find registered emails.
-  if (user) {
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
-    user.reset = { codeHash: await bcrypt.hash(code, 10), expiresAt: new Date(Date.now() + RESET_MINUTES * 60_000), attempts: 0 };
-    await user.save();
-    try {
-      await sendEmail(user.email, "Your LiftIQ password reset code",
-        `Hi ${user.name},\n\nYour LiftIQ password reset code is ${code}. It expires in ${RESET_MINUTES} minutes.\n\nIf you didn't ask for this, you can ignore this email.`);
-    } catch (e) {
-      console.error("[auth] reset email failed:", (e as Error).message);
-      throw new HttpError(502, "Couldn't send the email. Please try again later.");
-    }
+  if (!user) throw notRegistered();
+  const code = newCode();
+  user.reset = { codeHash: await bcrypt.hash(code, 10), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000), attempts: 0 };
+  await user.save();
+  try {
+    await sendEmail(user.email, "Your LiftIQ password reset code",
+      `Hi ${user.name},\n\nYour LiftIQ password reset code is ${code}. It expires in ${CODE_MINUTES} minutes.\n\nIf you didn't ask for this, you can ignore this email.`);
+  } catch (e) {
+    console.error("[auth] reset email failed:", (e as Error).message);
+    throw new HttpError(502, "Couldn't send the email. Please try again later.");
   }
-  // In development without an email service, tell the app where the code went instead of pretending it was emailed.
-  if (!emailConfigured() && !config.isProd) {
-    return res.json({ ok: true, devNotice: "Email isn't set up on this server yet, so the code was printed in the server terminal (where you ran npm run dev) instead of emailed." });
-  }
-  res.json({ ok: true });
+  res.json({ ok: true, devNotice: devNotice() });
 });
 
 r.post("/auth/reset", loginLimit, async (req, res) => {
-  const body = parse(z.object({ email: z.email(), code: z.string().regex(/^\d{6}$/, "enter the 6-digit code"), password }), req.body);
+  const body = parse(z.object({ email: z.email(), code: codeSchema, password }), req.body);
   const user = await User.findOne({ email: body.email.toLowerCase() });
   const invalid = new HttpError(400, "That code is wrong or has expired. Request a new one.");
   if (!user?.reset?.codeHash || !user.reset.expiresAt || user.reset.expiresAt < new Date()) throw invalid;
-  if ((user.reset.attempts ?? 0) >= RESET_MAX_ATTEMPTS) throw invalid;
+  if ((user.reset.attempts ?? 0) >= MAX_ATTEMPTS) throw invalid;
   if (!(await bcrypt.compare(body.code, user.reset.codeHash))) {
     user.reset.attempts = (user.reset.attempts ?? 0) + 1;
     await user.save();
@@ -83,6 +136,8 @@ r.post("/auth/reset", loginLimit, async (req, res) => {
   user.passwordHash = await bcrypt.hash(body.password, 10);
   user.tokenVersion = (user.tokenVersion ?? 0) + 1; // logs out every other device
   user.reset = undefined;
+  user.emailVerifiedAt ??= new Date(); // the emailed code proved they own the address
+  user.verify = undefined;
   await user.save();
   const fresh = user.toObject() as UserDoc;
   res.json({ token: signToken(fresh), user: publicUser(fresh) });

@@ -5,14 +5,20 @@ import { clearDrafts } from "./workoutDraft";
 
 const TOKEN_KEY = "liftiq_token";
 
+/** The account's email must be confirmed with an emailed code before logging in. */
+export interface NeedsVerification { needsVerification: true; sent: boolean; notice?: string }
+type Session = { needsVerification?: undefined; token: string; user: User };
+
 interface AuthState {
   ready: boolean;
   /** Set when a saved session couldn't be checked at launch (e.g. no internet). The session is kept. */
   startError: string | null;
   retryStart(): void;
   user: User | null;
-  login(email: string, password: string): Promise<void>;
-  register(name: string, email: string, password: string): Promise<void>;
+  /** Resolves to null when logged in, or to the verification request. */
+  login(email: string, password: string): Promise<NeedsVerification | null>;
+  register(name: string, email: string, password: string): Promise<NeedsVerification | null>;
+  verifyEmail(email: string, password: string, code: string): Promise<void>;
   logout(): Promise<void>;
   resetPassword(email: string, code: string, password: string): Promise<void>;
   deleteAccount(password: string): Promise<void>;
@@ -73,11 +79,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser,
     logout,
     async login(email, password) {
-      const r = await api<{ token: string; user: User }>("POST", "/auth/login", { email, password });
+      const r = await api<Session | NeedsVerification>("POST", "/auth/login", { email, password });
+      if (r.needsVerification) return r;
       await finish(r.token, r.user);
+      return null;
     },
     async register(name, email, password) {
-      const r = await api<{ token: string; user: User }>("POST", "/auth/register", { name, email, password });
+      const r = await api<Session | NeedsVerification>("POST", "/auth/register", { name, email, password });
+      if (r.needsVerification) return r;
+      await finish(r.token, r.user);
+      return null;
+    },
+    async verifyEmail(email, password, code) {
+      const r = await api<Session>("POST", "/auth/verify", { email, password, code });
       await finish(r.token, r.user);
     },
     async resetPassword(email, code, password) {

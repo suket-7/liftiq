@@ -22,6 +22,17 @@ const UserSchema = new Schema(
     onboarded: { type: Boolean, default: false },
     /** Bumped on password reset; tokens carrying an older version stop working. */
     tokenVersion: { type: Number, default: 0 },
+    /** When the user proved they own the email address. Unset = must enter an emailed code before logging in. */
+    emailVerifiedAt: Date,
+    /** Pending email verification: bcrypt hash of the code, expiry, wrong guesses, and sends in the current hour. */
+    verify: {
+      codeHash: String,
+      expiresAt: Date,
+      attempts: { type: Number, default: 0 },
+      sentAt: Date,
+      windowStart: Date,
+      sends: { type: Number, default: 0 },
+    },
     /** Pending password reset: bcrypt hash of the emailed code, expiry, and wrong guesses so far. */
     reset: {
       codeHash: String,

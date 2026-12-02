@@ -48,7 +48,7 @@ export default function Forgot() {
           {devNotice ? (
             <T color={colors.warn}>{devNotice}</T>
           ) : (
-            <T color={colors.muted}>{`If an account exists for ${email.trim()}, a code is on its way. Check your spam folder too. The code expires in 15 minutes.`}</T>
+            <T color={colors.muted}>{`We sent a code to ${email.trim()}. Check your spam folder too. The code expires in 15 minutes.`}</T>
           )}
           <Input label="Code" value={code} onChangeText={setCode} placeholder="123456" keyboardType="number-pad" maxLength={6} autoComplete="one-time-code" />
           <Input label="New password" value={password} onChangeText={setPassword} placeholder="At least 8 characters" secureTextEntry autoComplete="new-password" />
