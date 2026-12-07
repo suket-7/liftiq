@@ -25,7 +25,8 @@
       "permissions": [
         "android.permission.health.READ_STEPS",
         "android.permission.health.READ_SLEEP",
-        "android.permission.health.READ_RESTING_HEART_RATE"
+        "android.permission.health.READ_RESTING_HEART_RATE",
+        "android.permission.CAMERA"
       ]
     },
     "web": {
@@ -79,6 +80,17 @@
         }
       ]
     ],
-    "scheme": "liftiq"
+    "scheme": "liftiq",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "e69d3f1d-7c25-4dcc-a280-2a5a5da71e54"
+      }
+    },
+    "owner": "suket7"
   }
 }
