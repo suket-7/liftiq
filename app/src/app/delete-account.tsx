@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
-import { Button, Card, Input, Screen, T } from "@/components/ui";
+import { Button, Card, CardHeader, Input, Screen, T } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { colors } from "@/lib/theme";
 
@@ -35,8 +35,8 @@ export default function DeleteAccount() {
   return (
     <Screen>
       <Card>
-        <T variant="h3">This permanently deletes:</T>
-        <T>{`• Your account (${user?.email ?? ""})\n• Every workout, food log, weight, step and sleep entry\n• Your AI coach chat\n• Foods you added yourself`}</T>
+        <CardHeader icon="warning" color={colors.danger} title="This can't be undone" subtitle="Deleting permanently erases:" />
+        <T>{`• Your account (${user?.email ?? ""})\n• Every workout, food log, weight, step and sleep entry\n• Workouts you saved and your favourite exercises\n• Your AI coach chat\n• Foods you added yourself`}</T>
         <T variant="small">Barcode products you added stay in the shared food database, with no link to you.</T>
       </Card>
       <Input label="Enter your password to confirm" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />

@@ -20,8 +20,11 @@ const UserSchema = new Schema(
     passwordHash: { type: String, required: true },
     name: { type: String, required: true, trim: true },
     onboarded: { type: Boolean, default: false },
-    /** Bumped on password reset; tokens carrying an older version stop working. */
+    /** Bumped on password change/reset and "log out everywhere"; tokens carrying an older version stop working. */
     tokenVersion: { type: Number, default: 0 },
+    /** Wrong passwords in a row. Reaching the limit locks password logins for a while (see checkPassword). */
+    loginFails: { type: Number, default: 0 },
+    lockedUntil: Date,
     /** When the user proved they own the email address. Unset = must enter an emailed code before logging in. */
     emailVerifiedAt: Date,
     /** Pending email verification: bcrypt hash of the code, expiry, wrong guesses, and sends in the current hour. */
@@ -45,6 +48,10 @@ const UserSchema = new Schema(
     aiConsentAt: Date,
     /** Consent to send food photos to the photo-recognition provider. */
     photoConsentAt: Date,
+    /** When the user finished (or skipped) the first-run app tour. Unset = show it. */
+    tourSeenAt: Date,
+    /** Exercise ids the user starred; shown first when adding exercises. */
+    favoriteExercises: { type: [String], default: [] },
     profile: {
       sex: { type: String, enum: ["male", "female"] },
       birthYear: Number,
@@ -141,6 +148,25 @@ const WorkoutSchema = new Schema(
 );
 WorkoutSchema.index({ user: 1, date: -1 });
 export const Workout = mongoose.model("Workout", WorkoutSchema);
+
+// ---------- My workouts (routines the user builds and can start any time) ----------
+const RoutineSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    exercises: [{
+      exerciseId: { type: String, required: true },
+      sets: { type: Number, required: true },
+      repMin: { type: Number, required: true },
+      repMax: { type: Number, required: true },
+      _id: false,
+    }],
+    /** When it was last started, so the most used float to the top. */
+    lastUsedAt: Date,
+  },
+  { timestamps: true },
+);
+export const Routine = mongoose.model("Routine", RoutineSchema);
 
 // ---------- Daily logs (one per user per day) ----------
 const dayKey = {

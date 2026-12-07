@@ -65,7 +65,7 @@ export default function CustomFood() {
         ))}
         <Input label="Serving size in grams (optional)" value={serving} onChangeText={setServing} keyboardType="decimal-pad" placeholder="e.g. 30" />
       </Card>
-      <Button title="Save food" onPress={save} loading={saving} disabled={!valid} />
+      <Button title="Save food" icon="checkmark" onPress={save} loading={saving} disabled={!valid} />
     </Screen>
   );
 }

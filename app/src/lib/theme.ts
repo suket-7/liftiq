@@ -8,12 +8,34 @@ export const colors = {
   faint: "#5A6676",
   primary: "#4ADE80",
   primaryDark: "#166534",
+  /** Tinted background behind green highlights. */
+  primarySoft: "rgba(74, 222, 128, 0.12)",
+  /** Text on top of the green primary color. */
+  onPrimary: "#05210F",
+  /** Dims the screen behind sheets and dialogs. */
+  overlay: "rgba(0, 0, 0, 0.6)",
   accent: "#60A5FA",
   warn: "#FBBF24",
   danger: "#F87171",
   protein: "#F472B6",
   carbs: "#60A5FA",
   fat: "#FBBF24",
+};
+
+/** One colour per area of the app, so each section is recognisable at a glance. */
+export const section = {
+  today: "#4ADE80",
+  train: "#4ADE80",
+  food: "#FBBF24",
+  recovery: "#60A5FA",
+  progress: "#F472B6",
+  coach: "#A78BFA",
+};
+
+/** Gradient colour pairs (start → end). Highlighted cards use Card's `tint` instead. */
+export const gradients = {
+  /** Main buttons: green into teal. */
+  primary: ["#4ADE80", "#2DD4BF"] as const,
 };
 
 export const bandColor = (band?: string) =>

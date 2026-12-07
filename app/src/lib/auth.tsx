@@ -1,6 +1,6 @@
-import * as SecureStore from "expo-secure-store";
+import { secureStorage } from "./secureStorage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, ApiError, setAuthToken, setUnauthorizedHandler, type User } from "./api";
+import { api, ApiError, markAuthLoaded, setAuthToken, setUnauthorizedHandler, type User } from "./api";
 import { clearDrafts } from "./workoutDraft";
 
 const TOKEN_KEY = "liftiq_token";
@@ -22,6 +22,10 @@ interface AuthState {
   logout(): Promise<void>;
   resetPassword(email: string, code: string, password: string): Promise<void>;
   deleteAccount(password: string): Promise<void>;
+  /** Changes the password; other devices are logged out, this one stays logged in. */
+  changePassword(current: string, next: string): Promise<void>;
+  /** Ends the session on every device, including this one. */
+  logoutEverywhere(): Promise<void>;
   setUser(u: User): void;
 }
 
@@ -35,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     setAuthToken(null);
     setUser(null);
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
+    await secureStorage.remove(TOKEN_KEY);
   }, []);
 
   const [attempt, setAttempt] = useState(0); // bumped by retryStart
@@ -43,9 +47,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => void logout());
     (async () => {
       try {
-        const token = await SecureStore.getItemAsync(TOKEN_KEY);
+        let token: string | null = null;
+        try {
+          token = await secureStorage.get(TOKEN_KEY);
+        } finally {
+          // Hand the login to the request code first, then let waiting requests go.
+          if (token) setAuthToken(token);
+          markAuthLoaded();
+        }
         if (token) {
-          setAuthToken(token);
           const { user } = await api<{ user: User }>("GET", "/me");
           setUser(user);
         }
@@ -66,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const finish = async (token: string, u: User) => {
-    await SecureStore.setItemAsync(TOKEN_KEY, token);
+    await secureStorage.set(TOKEN_KEY, token);
     setAuthToken(token);
     setUser(u);
   };
@@ -97,6 +107,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async resetPassword(email, code, password) {
       const r = await api<{ token: string; user: User }>("POST", "/auth/reset", { email, code, password });
       await finish(r.token, r.user);
+    },
+    async changePassword(current, next) {
+      const r = await api<{ token: string; user: User }>("PUT", "/me/password", { current, next });
+      await finish(r.token, r.user);
+    },
+    async logoutEverywhere() {
+      await api("POST", "/me/logout-all");
+      await logout();
     },
     async deleteAccount(password) {
       await api("DELETE", "/me", { password });

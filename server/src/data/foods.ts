@@ -1,4 +1,5 @@
 import type { Nutrients } from "../models";
+import { MORE_FOODS } from "./foodsMore";
 
 /**
  * Starter Indian food database. Values are per 100 g as eaten (cooked dishes
@@ -10,11 +11,11 @@ import type { Nutrients } from "../models";
  * B12 µg, vitamin D µg, sodium mg, potassium mg, magnesium mg, zinc mg
  */
 type N = [number, number, number, number, number, number, number, number, number, number, number, number, number];
-type Row = [name: string, aliases: string, category: string, diet: "veg" | "egg" | "nonveg", jain: boolean, n: N, servings: [string, number][]];
+export type FoodRow = [name: string, aliases: string, category: string, diet: "veg" | "egg" | "nonveg", jain: boolean, n: N, servings: [string, number][]];
 
 const KATORI: [string, number] = ["1 katori", 150];
 
-const rows: Row[] = [
+const rows: FoodRow[] = [
   // Breads & grains
   ["Roti / Chapati", "phulka,wheat roti,chapathi", "Breads & grains", "veg", true, [290, 9, 50, 6, 7, 2.7, 30, 0, 0, 5, 250, 80, 1.8], [["1 roti", 40]]],
   ["Plain Paratha", "parantha,parotta", "Breads & grains", "veg", true, [326, 7, 45, 13, 5, 2.3, 30, 0, 0, 300, 200, 60, 1.4], [["1 paratha", 80]]],
@@ -117,7 +118,7 @@ const rows: Row[] = [
 
 const KEYS = ["kcal", "protein", "carbs", "fat", "fiber", "iron", "calcium", "b12", "vitD", "sodium", "potassium", "magnesium", "zinc"] as const;
 
-export const SEED_FOODS = rows.map(([name, aliases, category, diet, jainFriendly, n, servings]) => ({
+export const SEED_FOODS = [...rows, ...MORE_FOODS].map(([name, aliases, category, diet, jainFriendly, n, servings]) => ({
   name,
   aliases: aliases ? aliases.split(",") : [],
   category,

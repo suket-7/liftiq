@@ -19,6 +19,15 @@ export function prettyDate(date: string): string {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 }
 
+/** Day of the month, e.g. "7". */
+export const dayOfMonth = (date: string) => String(Number(date.slice(8, 10)));
+
+/** Short weekday, e.g. "Mon". */
+export function weekdayShort(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short" });
+}
+
 export const shortDay = (date: string) => {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short" });

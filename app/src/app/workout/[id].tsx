@@ -1,12 +1,21 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, FlatList, Modal, Pressable, TextInput, Vibration, View } from "react-native";
-import { Button, Card, Input, Loading, Row, Screen, T } from "@/components/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Animated, Easing, Modal, Pressable, TextInput, Vibration, View } from "react-native";
+import { ExerciseFigure } from "@/components/ExerciseFigure";
+import { ExercisePicker, ExerciseSheet } from "@/components/ExercisePicker";
+import { Button, Card, EmptyState, IconButton, Input, Loading, Row, Screen, Sheet, T } from "@/components/ui";
 import { api, ApiError, type Exercise, type Plan, type Workout, type WorkoutExercise, type WorkoutSet } from "@/lib/api";
-import { localDate } from "@/lib/date";
+import { localDate, prettyDate } from "@/lib/date";
+import { targetsText } from "@/lib/exercises";
+import { useToast } from "@/lib/toast";
+import { haptic } from "@/lib/haptics";
+import { useReducedMotion } from "@/lib/motion";
 import { colors } from "@/lib/theme";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/workoutDraft";
+
+interface LastSets { date: string; sets: { weight: number; reps: number; rir: number | null }[] }
+interface Pr { name: string; e1rm: number; previous: number }
 
 const RIR_CYCLE: (number | null)[] = [null, 0, 1, 2, 3, 4];
 /** Wall-clock time; only called from event handlers and timers. */
@@ -14,6 +23,9 @@ const clock = () => Date.now();
 
 export default function WorkoutScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const toast = useToast();
+  const [details, setDetails] = useState<Exercise | null>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
   const [workout, setWorkout] = useState<Workout | null>(null);
   const [exercises, setExercises] = useState<Map<string, Exercise>>(new Map());
   const [notes, setNotes] = useState<Map<string, string>>(new Map());
@@ -21,6 +33,9 @@ export default function WorkoutScreen() {
   const [picker, setPicker] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [restEnd, setRestEnd] = useState<number | null>(null);
+  const [restTotal, setRestTotal] = useState(90_000);
+  const [last, setLast] = useState<Record<string, LastSets>>({});
+  const [done, setDone] = useState<{ prs: Pr[]; sets: number } | null>(null);
   const [now, setNow] = useState(0);
   const [failures, setFailures] = useState(0); // failed saves in a row; drives the retry timer
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,12 +74,20 @@ export default function WorkoutScreen() {
     })();
   }, [id]);
 
+  // What the user lifted last time for each exercise in this workout ("Last time: 60 kg × 8").
+  const exerciseIds = [...new Set(workout?.exercises.map((e) => e.exerciseId) ?? [])].sort().join(",");
+  useEffect(() => {
+    if (!exerciseIds || finished) return;
+    api<{ last: Record<string, LastSets> }>("GET", `/stats/last-sets?ids=${exerciseIds}&exclude=${id}`)
+      .then((r) => setLast(r.last)).catch(() => {});
+  }, [exerciseIds, finished, id]);
+
   // Rest timer tick.
   useEffect(() => {
     if (!restEnd) return;
     const t = setInterval(() => {
       setNow(Date.now());
-      if (Date.now() >= restEnd) { Vibration.vibrate(400); setRestEnd(null); }
+      if (Date.now() >= restEnd) { Vibration.vibrate([0, 250, 120, 250]); haptic.heavy(); setRestEnd(null); }
     }, 500);
     return () => clearInterval(t);
   }, [restEnd]);
@@ -124,11 +147,14 @@ export default function WorkoutScreen() {
     const s = workout!.exercises[ei].sets[si];
     setField(ei, si, { done: !s.done });
     if (!s.done) {
+      haptic.success();
       const compound = exercises.get(workout!.exercises[ei].exerciseId)?.compound;
       const t = clock();
-      setRestEnd(t + (compound ? 150 : 90) * 1000);
+      const total = (compound ? 150 : 90) * 1000;
+      setRestTotal(total);
+      setRestEnd(t + total);
       setNow(t);
-    }
+    } else haptic.tap();
   };
 
   const addSet = (ei: number) =>
@@ -147,9 +173,20 @@ export default function WorkoutScreen() {
       { text: "Remove", style: "destructive", onPress: () => update((exs) => exs.filter((_, i) => i !== ei)) },
     ]);
 
+  /** Moves an exercise up or down the list (dir -1 = up). */
+  const moveExercise = (ei: number, dir: -1 | 1) =>
+    update((exs) => {
+      const j = ei + dir;
+      if (j < 0 || j >= exs.length) return exs;
+      const next = [...exs];
+      [next[ei], next[j]] = [next[j], next[ei]];
+      return next;
+    });
+
   const addExercise = (ex: Exercise) => {
     update((exs) => [...exs, { exerciseId: ex.id, repMin: 8, repMax: 12, sets: [{ weight: 0, reps: 10, rir: null, done: false }] }]);
     setPicker(false);
+    toast(`Added ${ex.name}`, "info");
   };
 
   async function finish() {
@@ -159,12 +196,8 @@ export default function WorkoutScreen() {
     try {
       const r = await flush(workout!.exercises);
       setFailures(0);
-      const prs = r?.prs ?? [];
-      Alert.alert(
-        prs.length ? "New PRs! 🎉" : "Workout saved 💪",
-        prs.length ? prs.map((p) => `${p.name}: ${p.e1rm} kg e1RM (was ${p.previous})`).join("\n") : `${doneSets} sets logged. Recovery and next session are updated.`,
-        [{ text: "OK", onPress: () => router.back() }],
-      );
+      setRestEnd(null);
+      setDone({ prs: r?.prs ?? [], sets: doneSets });
     } catch (e) {
       setFailures((n) => n + 1); // keep retrying the sets in the background
       Alert.alert("Couldn't save", (e as Error).message);
@@ -196,75 +229,173 @@ export default function WorkoutScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: workout.dayName ?? "Workout" }} />
       {restEnd ? (
-        <Row style={{ backgroundColor: colors.primaryDark, padding: 12, justifyContent: "space-between" }}>
-          <T variant="h3">Rest {Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, "0")}</T>
-          <Row>
-            <Button title="+30s" variant="secondary" style={{ height: 36 }} onPress={() => setRestEnd((e) => (e ?? clock()) + 30000)} />
-            <Button title="Skip" variant="secondary" style={{ height: 36 }} onPress={() => setRestEnd(null)} />
+        <View style={{ backgroundColor: colors.primaryDark }} accessibilityLiveRegion="polite">
+          <Row style={{ padding: 12, justifyContent: "space-between" }}>
+            <Row>
+              <Ionicons name="timer-outline" size={22} color={colors.text} />
+              <T variant="h3" accessibilityLabel={`Rest, ${restLeft} seconds left`}>Rest {Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, "0")}</T>
+            </Row>
+            <Row>
+              <Button title="+30s" variant="secondary" style={{ height: 36 }} onPress={() => { setRestEnd((e) => (e ?? clock()) + 30000); setRestTotal((t) => t + 30000); }} />
+              <Button title="Skip" variant="secondary" style={{ height: 36 }} onPress={() => setRestEnd(null)} />
+            </Row>
           </Row>
-        </Row>
+          <View style={{ height: 4, backgroundColor: "rgba(0,0,0,0.25)" }}>
+            <View style={{ height: 4, width: `${Math.max(0, Math.min(100, (restLeft * 1000 / restTotal) * 100))}%`, backgroundColor: colors.primary }} />
+          </View>
+        </View>
       ) : null}
       <Screen>
         {error ? <T color={colors.danger}>{error}</T> : null}
         {!finished ? <T variant="small">Enter what you actually lifted, set RIR (reps you had left in the tank), then tick ✓.</T> : null}
+        {!workout.exercises.length && !finished ? (
+          <Card><EmptyState icon="barbell-outline" title="No exercises yet" text="Add your first exercise to start logging sets." action={{ title: "Add exercise", icon: "add", onPress: () => setPicker(true) }} /></Card>
+        ) : null}
         {workout.exercises.map((e, ei) => {
           const ex = exercises.get(e.exerciseId);
           return (
             <Card key={`${e.exerciseId}-${ei}`}>
               <Row style={{ justifyContent: "space-between" }}>
-                <View style={{ flex: 1 }}>
-                  <T variant="h3">{ex?.name ?? e.exerciseId}</T>
-                  {e.repMin ? <T variant="small">Target {e.repMin}-{e.repMax} reps</T> : null}
-                </View>
-                {!finished ? <Pressable onPress={() => removeExercise(ei)} hitSlop={10}><Ionicons name="trash-outline" size={18} color={colors.faint} /></Pressable> : null}
+                <Pressable
+                  onPress={() => ex && setDetails(ex)} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}
+                  accessibilityRole="button" accessibilityLabel={`${ex?.name ?? "Exercise"}. Shows how to do it.`}
+                >
+                  {ex ? <ExerciseFigure exercise={ex} size={44} animate={false} /> : null}
+                  <View style={{ flex: 1 }}>
+                    <T variant="h3">{ex?.name ?? e.exerciseId}</T>
+                    {ex ? <T variant="small" color={colors.primary} numberOfLines={1}>{targetsText(ex)}</T> : null}
+                    {e.repMin ? <T variant="small">Target {e.repMin}-{e.repMax} reps</T> : null}
+                  </View>
+                </Pressable>
+                {!finished ? (
+                  <Row style={{ gap: 0 }}>
+                    <IconButton icon="chevron-up" label={`Move ${ex?.name ?? "exercise"} up`} disabled={ei === 0} onPress={() => moveExercise(ei, -1)} color={colors.muted} size={18} />
+                    <IconButton icon="chevron-down" label={`Move ${ex?.name ?? "exercise"} down`} disabled={ei === workout.exercises.length - 1} onPress={() => moveExercise(ei, 1)} color={colors.muted} size={18} />
+                    <IconButton icon="trash-outline" label={`Remove ${ex?.name ?? "exercise"}`} onPress={() => removeExercise(ei)} color={colors.faint} size={18} />
+                  </Row>
+                ) : null}
               </Row>
+              {!finished && last[e.exerciseId] ? (
+                <View style={{ backgroundColor: colors.cardAlt, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>
+                  <T variant="small">
+                    <T variant="small" color={colors.text}>Last time</T> ({prettyDate(last[e.exerciseId].date)}): {last[e.exerciseId].sets.map((x) => `${x.weight}×${x.reps}`).join(" · ")}
+                  </T>
+                </View>
+              ) : null}
               {notes.get(e.exerciseId) ? <T variant="small" color={colors.accent}>{notes.get(e.exerciseId)}</T> : null}
               <Row style={{ paddingTop: 4 }}>
                 <T variant="label" style={{ width: 28 }}>Set</T>
-                <T variant="label" style={{ flex: 1 }}>kg</T>
-                <T variant="label" style={{ flex: 1 }}>Reps</T>
+                <T variant="label" style={{ flexGrow: 1, flexBasis: 0, textAlign: "center" }}>kg</T>
+                <T variant="label" style={{ flexGrow: 1, flexBasis: 0, textAlign: "center" }}>Reps</T>
                 <T variant="label" style={{ width: 52, textAlign: "center" }}>RIR</T>
-                <View style={{ width: 40 }} />
+                <View style={{ width: 42 }} />
               </Row>
               {e.sets.map((s, si) => (
                 <Row key={si} style={{ opacity: s.done ? 1 : 0.85 }}>
-                  <Pressable style={{ width: 28 }} onLongPress={() => !finished && removeSet(ei, si)}>
+                  <Pressable style={{ width: 28 }} onLongPress={() => !finished && removeSet(ei, si)} accessibilityLabel={`Set ${si + 1}${finished ? "" : ". Long-press to remove"}`}>
                     <T color={s.done ? colors.primary : colors.muted}>{si + 1}</T>
                   </Pressable>
                   <NumberBox value={s.weight} onChange={(v) => setField(ei, si, { weight: v })} decimal editable={!finished} />
                   <NumberBox value={s.reps} onChange={(v) => setField(ei, si, { reps: Math.round(v) })} editable={!finished} />
                   <Pressable
                     disabled={finished}
-                    onPress={() => setField(ei, si, { rir: RIR_CYCLE[(RIR_CYCLE.indexOf(s.rir ?? null) + 1) % RIR_CYCLE.length] })}
-                    style={{ width: 52, height: 40, borderRadius: 8, backgroundColor: colors.cardAlt, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Reps in reserve: ${s.rir ?? "not set"}. Tap to change.`}
+                    onPress={() => { haptic.select(); setField(ei, si, { rir: RIR_CYCLE[(RIR_CYCLE.indexOf(s.rir ?? null) + 1) % RIR_CYCLE.length] }); }}
+                    style={{ width: 52, height: 42, borderRadius: 10, backgroundColor: colors.cardAlt, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border }}
                   >
                     <T>{s.rir ?? "–"}</T>
                   </Pressable>
-                  <Pressable
-                    disabled={finished}
-                    onPress={() => toggleDone(ei, si)}
-                    style={{ width: 40, height: 40, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: s.done ? colors.primary : colors.cardAlt, borderWidth: 1, borderColor: s.done ? colors.primary : colors.border }}
-                  >
-                    <Ionicons name="checkmark" size={20} color={s.done ? "#05210F" : colors.faint} />
-                  </Pressable>
+                  <SetCheck done={!!s.done} disabled={finished} onPress={() => toggleDone(ei, si)} label={`Set ${si + 1}: ${s.weight} kilograms for ${s.reps} reps`} />
                 </Row>
               ))}
-              {!finished ? <Button title="+ Add set" variant="ghost" style={{ height: 36 }} onPress={() => addSet(ei)} /> : null}
+              {!finished ? <Button title="Add set" icon="add" variant="ghost" style={{ height: 36 }} onPress={() => addSet(ei)} /> : null}
             </Card>
           );
         })}
         {!finished ? (
           <>
-            <Button title="+ Add exercise" variant="secondary" onPress={() => setPicker(true)} />
-            <Button title="Finish workout" onPress={finish} loading={finishing} />
-            <Button title="Discard workout" variant="danger" onPress={discard} />
+            <Button title="Add exercise" icon="add" variant="secondary" onPress={() => setPicker(true)} />
+            <Button title="Finish workout" icon="flag" onPress={finish} loading={finishing} />
+            <Button title="Discard workout" icon="trash-outline" variant="danger" onPress={discard} />
           </>
         ) : (
-          <T variant="small">Completed workout. Long-press a set number to remove it (in-progress workouts only).</T>
+          <>
+            <Button title="Save as one of my workouts" icon="bookmark-outline" variant="secondary" onPress={() => setSaveOpen(true)} />
+            <T variant="small">Completed workout. Save it to repeat the same exercises any time from the Train tab.</T>
+          </>
         )}
       </Screen>
-      <ExercisePicker visible={picker} exercises={[...exercises.values()]} onPick={addExercise} onClose={() => setPicker(false)} />
+      <Celebration result={done} onClose={() => { setDone(null); router.back(); }} />
+      <ExercisePicker visible={picker} onPick={addExercise} onClose={() => setPicker(false)} />
+      <ExerciseSheet exercise={details} onClose={() => setDetails(null)} />
+      <SaveRoutineSheet visible={saveOpen} workout={workout} onClose={() => setSaveOpen(false)} onSaved={() => { setSaveOpen(false); toast("Saved to My workouts"); }} />
     </View>
+  );
+}
+
+/** The ✓ button for a set: pops when ticked. */
+function SetCheck({ done, disabled, onPress, label }: { done: boolean; disabled: boolean; onPress: () => void; label: string }) {
+  const reduced = useReducedMotion();
+  const scale = useState(() => new Animated.Value(1))[0];
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (!done || reduced) return;
+    scale.setValue(0.6);
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 14 }).start();
+  }, [done, reduced, scale]);
+  return (
+    <Pressable disabled={disabled} onPress={onPress} hitSlop={6} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled }} accessibilityLabel={label}>
+      <Animated.View style={{ width: 42, height: 42, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: done ? colors.primary : colors.cardAlt, borderWidth: 1, borderColor: done ? colors.primary : colors.border, transform: [{ scale }] }}>
+        <Ionicons name="checkmark" size={22} color={done ? colors.onPrimary : colors.faint} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+/** Shown when a workout is finished: a trophy for new records, otherwise a flexed arm. */
+function Celebration({ result, onClose }: { result: { prs: Pr[]; sets: number } | null; onClose: () => void }) {
+  const reduced = useReducedMotion();
+  const pop = useState(() => new Animated.Value(0))[0];
+  const fade = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    if (!result) return;
+    haptic.success();
+    pop.setValue(reduced ? 1 : 0);
+    fade.setValue(reduced ? 1 : 0);
+    if (reduced) return;
+    Animated.parallel([
+      Animated.spring(pop, { toValue: 1, useNativeDriver: true, speed: 8, bounciness: 14 }),
+      Animated.timing(fade, { toValue: 1, duration: 400, delay: 150, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]).start();
+  }, [result, pop, fade, reduced]);
+  if (!result) return null;
+  const pr = result.prs.length > 0;
+  return (
+    <Modal transparent visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <View style={{ flex: 1, backgroundColor: colors.overlay, alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <View style={{ width: "100%", backgroundColor: colors.card, borderRadius: 24, borderWidth: 1, borderColor: colors.border, padding: 24, gap: 12, alignItems: "center" }} accessibilityViewIsModal>
+          <Animated.View style={{ width: 96, height: 96, borderRadius: 48, backgroundColor: colors.primarySoft, alignItems: "center", justifyContent: "center", transform: [{ scale: pop }, { rotate: pop.interpolate({ inputRange: [0, 1], outputRange: ["-20deg", "0deg"] }) }] }}>
+            <T style={{ fontSize: 48, lineHeight: 58 }}>{pr ? "🏆" : "💪"}</T>
+          </Animated.View>
+          <T variant="h1" style={{ textAlign: "center" }}>{pr ? (result.prs.length > 1 ? `${result.prs.length} new PRs!` : "New PR!") : "Workout done!"}</T>
+          <Animated.View style={{ opacity: fade, alignSelf: "stretch", gap: 8 }}>
+            {pr ? result.prs.map((p) => (
+              <Row key={p.name} style={{ justifyContent: "space-between", backgroundColor: colors.cardAlt, borderRadius: 12, padding: 12 }}>
+                <T style={{ flex: 1 }} numberOfLines={1}>{p.name}</T>
+                <T color={colors.primary} style={{ fontWeight: "700" }}>{p.e1rm} kg</T>
+                <T variant="small">was {p.previous}</T>
+              </Row>
+            )) : null}
+            <T variant="small" style={{ textAlign: "center" }}>
+              {result.sets} sets logged.{pr ? " Estimated 1-rep max from your best set." : ""} Your recovery and next session are updated.
+            </T>
+          </Animated.View>
+          <Button title="Done" onPress={onClose} style={{ alignSelf: "stretch", marginTop: 4 }} />
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -274,6 +405,7 @@ function NumberBox({ value, onChange, decimal, editable }: { value: number; onCh
   const shown = value ? String(value) : "";
   return (
     <TextInput
+      accessibilityLabel={decimal ? "Weight in kilograms" : "Reps"}
       value={draft ?? shown}
       onFocus={() => setDraft(shown)}
       onBlur={() => setDraft(null)}
@@ -287,37 +419,42 @@ function NumberBox({ value, onChange, decimal, editable }: { value: number; onCh
         const n = Number(t.replace(",", "."));
         if (!Number.isNaN(n)) onChange(n);
       }}
-      style={{ flex: 1, height: 40, borderRadius: 8, backgroundColor: colors.cardAlt, borderWidth: 1, borderColor: colors.border, color: colors.text, fontSize: 16, textAlign: "center" }}
+      // flexBasis/minWidth 0: share the row evenly (text boxes otherwise insist on a default width)
+      style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, height: 42, borderRadius: 10, backgroundColor: colors.cardAlt, borderWidth: 1, borderColor: colors.border, color: colors.text, fontSize: 16, fontWeight: "600", textAlign: "center" }}
     />
   );
 }
 
-function ExercisePicker({ visible, exercises, onPick, onClose }: { visible: boolean; exercises: Exercise[]; onPick: (e: Exercise) => void; onClose: () => void }) {
-  const [q, setQ] = useState("");
-  const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return exercises.filter((e) => !s || e.name.toLowerCase().includes(s) || e.primary.some((m) => m.includes(s)));
-  }, [q, exercises]);
+/** Saves a finished workout's exercises (sets and rep targets) as a routine to repeat later. */
+function SaveRoutineSheet({ visible, workout, onClose, onSaved }: { visible: boolean; workout: Workout; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(workout.dayName ?? "My workout");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("POST", "/routines", {
+        name: name.trim(),
+        exercises: workout.exercises.map((e) => {
+          const working = e.sets.filter((s) => !s.warmup).length || 3;
+          const repMin = e.repMin ?? 8;
+          return { exerciseId: e.exerciseId, sets: Math.min(10, working), repMin, repMax: Math.max(repMin, e.repMax ?? 12) };
+        }),
+      });
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: colors.bg, padding: 16, gap: 12 }}>
-        <Row style={{ justifyContent: "space-between" }}>
-          <T variant="h2">Add exercise</T>
-          <Button title="Close" variant="ghost" onPress={onClose} />
-        </Row>
-        <Input placeholder="Search (e.g. curl, chest)" value={q} onChangeText={setQ} autoFocus />
-        <FlatList
-          data={list}
-          keyExtractor={(e) => e.id}
-          keyboardShouldPersistTaps="handled"
-          renderItem={({ item }) => (
-            <Pressable onPress={() => onPick(item)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-              <T>{item.name}</T>
-              <T variant="small">{item.primary.join(", ")} · {item.equipment}</T>
-            </Pressable>
-          )}
-        />
-      </View>
-    </Modal>
+    <Sheet visible={visible} onClose={onClose} title="Save as my workout">
+      <Input label="Name" value={name} onChangeText={setName} placeholder="e.g. Push day" maxLength={60} />
+      <T variant="small">{workout.exercises.length} exercise{workout.exercises.length === 1 ? "" : "s"}. You can change them later in Train → My workouts.</T>
+      {error ? <T color={colors.danger}>{error}</T> : null}
+      <Button title="Save" icon="bookmark" onPress={save} loading={busy} disabled={!name.trim() || !workout.exercises.length} />
+    </Sheet>
   );
 }

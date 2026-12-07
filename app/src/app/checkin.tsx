@@ -1,11 +1,11 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Pressable } from "react-native";
-import { Button, Card, Rating, Row, Screen, T } from "@/components/ui";
+import { Alert } from "react-native";
+import { Button, Card, CardHeader, IconButton, Rating, Row, Screen, T } from "@/components/ui";
 import { api } from "@/lib/api";
 import { localDate } from "@/lib/date";
-import { colors } from "@/lib/theme";
+import { colors, section } from "@/lib/theme";
+import { useToast } from "@/lib/toast";
 
 const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const toTime = (min: number) => { const m = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
@@ -16,15 +16,16 @@ function TimeStepper({ label, value, onChange }: { label: string; value: string;
     <Row style={{ justifyContent: "space-between" }}>
       <T variant="label">{label}</T>
       <Row style={{ gap: 16 }}>
-        <Pressable hitSlop={10} onPress={() => onChange(toTime(toMin(value) - 15))}><Ionicons name="remove-circle-outline" size={30} color={colors.muted} /></Pressable>
-        <T variant="h2" style={{ width: 70, textAlign: "center" }}>{value}</T>
-        <Pressable hitSlop={10} onPress={() => onChange(toTime(toMin(value) + 15))}><Ionicons name="add-circle-outline" size={30} color={colors.muted} /></Pressable>
+        <IconButton icon="remove-circle-outline" label={`${label} 15 minutes earlier`} size={30} color={colors.muted} onPress={() => onChange(toTime(toMin(value) - 15))} />
+        <T variant="h2" style={{ width: 70, textAlign: "center" }} >{value}</T>
+        <IconButton icon="add-circle-outline" label={`${label} 15 minutes later`} size={30} color={colors.muted} onPress={() => onChange(toTime(toMin(value) + 15))} />
       </Row>
     </Row>
   );
 }
 
 export default function CheckIn() {
+  const toast = useToast();
   const date = localDate();
   const [bedtime, setBedtime] = useState("23:00");
   const [wakeTime, setWakeTime] = useState("07:00");
@@ -47,6 +48,7 @@ export default function CheckIn() {
     setSaving(true);
     try {
       await api("PUT", "/recovery", { date, bedtime, wakeTime, sleepHours: Math.round(hours * 100) / 100, ...r });
+      toast("Check-in saved. Readiness updated");
       router.back();
     } catch (e) {
       Alert.alert("Couldn't save", (e as Error).message);
@@ -58,20 +60,20 @@ export default function CheckIn() {
   return (
     <Screen>
       <Card>
-        <T variant="h3">{"Last night's sleep"}</T>
+        <CardHeader icon="moon" color={section.recovery} title="Last night's sleep" subtitle={`${hours.toFixed(2).replace(/\.?0+$/, "")} hours`} />
         <TimeStepper label="Bedtime" value={bedtime} onChange={setBedtime} />
         <TimeStepper label="Woke up" value={wakeTime} onChange={setWakeTime} />
-        <T color={hours < 7 ? colors.warn : colors.primary}>{hours.toFixed(2).replace(/\.?0+$/, "")} hours</T>
+        {hours < 7 ? <T variant="small" color={colors.warn}>Under 7 hours: your readiness will be a little lower today.</T> : null}
         <Rating label="Sleep quality" value={r.sleepQuality} onChange={set("sleepQuality")} low="terrible" high="great" />
       </Card>
       <Card>
-        <T variant="h3">How do you feel?</T>
+        <CardHeader icon="happy" color={section.recovery} title="How do you feel?" subtitle="Tap a number for each" />
         <Rating label="Muscle soreness" value={r.soreness} onChange={set("soreness")} low="none" high="very sore" />
         <Rating label="Energy" value={r.energy} onChange={set("energy")} low="drained" high="full of energy" />
         <Rating label="Stress" value={r.stress} onChange={set("stress")} low="calm" high="very stressed" />
         <Rating label="Motivation to train" value={r.motivation} onChange={set("motivation")} low="none" high="fired up" />
       </Card>
-      <Button title="Save check-in" onPress={save} loading={saving} />
+      <Button title="Save check-in" icon="checkmark" onPress={save} loading={saving} />
     </Screen>
   );
 }

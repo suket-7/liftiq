@@ -5,7 +5,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { PROGRAM_BY_ID } from "../data/programs";
 import { auth, dateSchema, HttpError, me, parse, signToken } from "../http";
-import { CoachMessage, CoachUse, Food, FoodLog, PhotoScan, RecoveryLog, StepLog, User, WeightLog, Workout, type UserDoc } from "../models";
+import { CoachMessage, CoachUse, Food, FoodLog, PhotoScan, RecoveryLog, Routine, StepLog, User, WeightLog, Workout, type UserDoc } from "../models";
 import { dateParam } from "../services/dates";
 import { config } from "../config";
 import { emailConfigured, sendEmail } from "../services/email";
@@ -16,6 +16,8 @@ const r = Router();
 const publicUser = (u: UserDoc) => ({
   id: String(u._id), name: u.name, email: u.email, onboarded: u.onboarded, profile: u.profile,
   disclaimerAccepted: Boolean(u.disclaimerAcceptedAt), aiConsent: Boolean(u.aiConsentAt), photoConsent: Boolean(u.photoConsentAt),
+  favoriteExercises: u.favoriteExercises ?? [],
+  tourSeen: Boolean(u.tourSeenAt),
 });
 
 // Slow down password guessing and email spam. Counted per IP address.
@@ -70,6 +72,33 @@ const notRegistered = () => new HttpError(404, "No LiftIQ account uses this emai
 
 const password = z.string().min(8, "at least 8 characters").max(200);
 
+const LOCK_AFTER = 10;
+const LOCK_MINUTES = 15;
+
+/**
+ * Checks a password, locking password logins for 15 minutes after 10 wrong tries in a row on the same account.
+ * This is per account, so guessing from many IP addresses doesn't get around the per-IP rate limits.
+ * Resetting the password by email still works while locked, so the owner is never stuck.
+ * `status`: 401 on login; 403 when already logged in (the app treats 401 as "logged out").
+ */
+async function checkPassword(user: UserDoc, attempt: string, status: 401 | 403, wrong = "Wrong password") {
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    const minutes = Math.max(1, Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000));
+    throw new HttpError(429, `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}, or reset your password.`);
+  }
+  if (await bcrypt.compare(attempt, user.passwordHash)) {
+    if (user.loginFails || user.lockedUntil) await User.updateOne({ _id: user._id }, { $set: { loginFails: 0 }, $unset: { lockedUntil: 1 } });
+    return;
+  }
+  // Counted atomically, so parallel guesses can't slip past the limit.
+  const after = await User.findOneAndUpdate({ _id: user._id }, { $inc: { loginFails: 1 } }, { returnDocument: "after" }).lean<UserDoc>();
+  if ((after?.loginFails ?? 0) >= LOCK_AFTER) {
+    await User.updateOne({ _id: user._id }, { $set: { loginFails: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } });
+    throw new HttpError(429, `Too many wrong passwords. Try again in ${LOCK_MINUTES} minutes, or reset your password.`);
+  }
+  throw new HttpError(status, wrong);
+}
+
 r.post("/auth/register", limited(60, 10), async (req, res) => {
   const body = parse(z.object({ name: z.string().trim().min(1).max(60), email: z.email(), password }), req.body);
   if (await User.exists({ email: body.email.toLowerCase() })) throw new HttpError(409, "An account with this email already exists. Log in instead.");
@@ -81,7 +110,7 @@ r.post("/auth/login", loginLimit, async (req, res) => {
   const body = parse(z.object({ email: z.email(), password: z.string().min(1) }), req.body);
   const user = await User.findOne({ email: body.email.toLowerCase() }).lean<UserDoc>();
   if (!user) throw notRegistered();
-  if (!(await bcrypt.compare(body.password, user.passwordHash))) throw new HttpError(401, "Wrong password");
+  await checkPassword(user, body.password, 401);
   if (!user.emailVerifiedAt) return res.json(await askToVerify(user));
   res.json({ token: signToken(user), user: publicUser(user) });
 });
@@ -90,7 +119,8 @@ r.post("/auth/login", loginLimit, async (req, res) => {
 r.post("/auth/verify", loginLimit, async (req, res) => {
   const body = parse(z.object({ email: z.email(), password: z.string().min(1), code: codeSchema }), req.body);
   const user = await User.findOne({ email: body.email.toLowerCase() }).lean<UserDoc>();
-  if (!user || !(await bcrypt.compare(body.password, user.passwordHash))) throw new HttpError(401, "Wrong email or password");
+  if (!user) throw new HttpError(401, "Wrong email or password");
+  await checkPassword(user, body.password, 401, "Wrong email or password");
   const invalid = new HttpError(400, "That code is wrong or has expired. Request a new one.");
   if (!user.emailVerifiedAt) {
     // Count the guess before checking it, so parallel guesses can't exceed the limit.
@@ -134,6 +164,8 @@ r.post("/auth/reset", loginLimit, async (req, res) => {
   user.passwordHash = await bcrypt.hash(body.password, 10);
   user.tokenVersion = (user.tokenVersion ?? 0) + 1; // logs out every other device
   user.reset = undefined;
+  user.loginFails = 0; // the emailed code proved they own the account, so lift any lock
+  user.lockedUntil = undefined;
   user.emailVerifiedAt ??= new Date(); // the emailed code proved they own the address
   user.verify = undefined;
   await user.save();
@@ -150,11 +182,12 @@ r.get("/me", auth, (req, res) => {
 r.delete("/me", auth, async (req, res) => {
   const body = parse(z.object({ password: z.string().min(1) }), req.body);
   const user = me(req);
-  if (!(await bcrypt.compare(body.password, user.passwordHash))) throw new HttpError(403, "Wrong password"); // not 401: the app logs out on 401
+  await checkPassword(user, body.password, 403);
   const mine = { user: user._id };
   await Promise.all([
     FoodLog.deleteMany(mine), Workout.deleteMany(mine), WeightLog.deleteMany(mine),
     StepLog.deleteMany(mine), RecoveryLog.deleteMany(mine), CoachMessage.deleteMany(mine), CoachUse.deleteMany(mine), PhotoScan.deleteMany(mine),
+    Routine.deleteMany(mine),
   ]);
   // Private foods are deleted. Barcode products stay for other users, with no link back to this account.
   // Order matters: unlinking first would hide private foods from the delete.
@@ -162,6 +195,31 @@ r.delete("/me", auth, async (req, res) => {
   await Food.updateMany({ createdBy: user._id }, { $unset: { createdBy: 1 } });
   await User.deleteOne({ _id: user._id });
   res.json({ ok: true });
+});
+
+/** Changes the password while logged in. Logs out every other device; this one gets a fresh token. */
+r.put("/me/password", auth, loginLimit, async (req, res) => {
+  const body = parse(z.object({ current: z.string().min(1), next: password }), req.body);
+  const user = me(req);
+  await checkPassword(user, body.current, 403, "Your current password is wrong");
+  if (body.current === body.next) throw new HttpError(400, "Choose a password different from your current one");
+  const updated = await User.findByIdAndUpdate(user._id, {
+    $set: { passwordHash: await bcrypt.hash(body.next, 10) }, $inc: { tokenVersion: 1 },
+  }, { returnDocument: "after" }).lean<UserDoc>();
+  res.json({ token: signToken(updated!), user: publicUser(updated!) });
+});
+
+/** Ends every session, including this one (e.g. a lost phone). */
+r.post("/me/logout-all", auth, async (req, res) => {
+  await User.updateOne({ _id: me(req)._id }, { $inc: { tokenVersion: 1 } });
+  res.json({ ok: true });
+});
+
+/** Marks the first-run app tour as seen (or unseen, to show it again). */
+r.put("/me/tour", auth, async (req, res) => {
+  const { seen } = parse(z.object({ seen: z.boolean() }), req.body);
+  const updated = await User.findByIdAndUpdate(me(req)._id, seen ? { tourSeenAt: new Date() } : { $unset: { tourSeenAt: 1 } }, { returnDocument: "after" }).lean<UserDoc>();
+  res.json({ user: publicUser(updated!) });
 });
 
 /** Records consent before the coach sends the user's data to the AI provider. */

@@ -1,13 +1,14 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Platform, useWindowDimensions } from "react-native";
-import { BarChart, Button, Card, Chips, Input, LineChart, Row, Screen, T } from "@/components/ui";
+import { Alert, Platform, ScrollView, useWindowDimensions, View } from "react-native";
+import { BarChart, Button, Card, CardHeader, Chips, EmptyState, Input, LineChart, ListRow, Row, Screen, T } from "@/components/ui";
 import { api, type User, type WeightPoint } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { HEALTH_NOTICE, openUrl, PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "@/lib/legal";
-import { localDate, shortDay, shiftDate } from "@/lib/date";
+import { localDate, shortDay, shiftDate, weekdayShort } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
-import { colors } from "@/lib/theme";
+import { colors, section } from "@/lib/theme";
+import { useToast } from "@/lib/toast";
 import { useApi } from "@/lib/useApi";
 
 interface WeightResponse { points: WeightPoint[]; weeklyRate: number | null; latest: WeightPoint | null; goal?: string }
@@ -26,17 +27,33 @@ export default function Progress() {
   const date = localDate();
   const { width } = useWindowDimensions();
   const chartW = width - 66;
-  const { user, logout, setUser } = useAuth();
+  const { user, logout, logoutEverywhere, setUser } = useAuth();
+  const toast = useToast();
 
   function revokeAi() {
     api<{ user: User }>("PUT", "/me/ai-consent", { consent: false })
-      .then((r) => { setUser(r.user); Alert.alert("Done", "The AI coach will ask again before it reads your data."); })
-      .catch((e: Error) => Alert.alert("Couldn't save", e.message));
+      .then((r) => { setUser(r.user); toast("The AI coach will ask before it reads your data again"); })
+      .catch((e: Error) => toast(e.message, "error"));
   }
   function revokePhoto() {
     api<{ user: User }>("PUT", "/me/photo-consent", { consent: false })
-      .then((r) => { setUser(r.user); Alert.alert("Done", "Photo logging will ask again before it sends a photo."); })
-      .catch((e: Error) => Alert.alert("Couldn't save", e.message));
+      .then((r) => { setUser(r.user); toast("Photo logging will ask before it sends a photo again"); })
+      .catch((e: Error) => toast(e.message, "error"));
+  }
+  function confirmLogout() {
+    Alert.alert("Log out?", "You can log back in any time with your email and password.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Log out", style: "destructive", onPress: () => void logout().then(() => router.replace("/login")) },
+    ]);
+  }
+  function confirmLogoutEverywhere() {
+    Alert.alert("Log out of all devices?", "Use this if you lost a phone or think someone else is using your account. You'll need to log in again on every device, including this one.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Log out everywhere", style: "destructive",
+        onPress: () => void logoutEverywhere().then(() => router.replace("/login")).catch((e: Error) => toast(e.message, "error")),
+      },
+    ]);
   }
   const weight = useApi<WeightResponse>(`/weight?date=${date}&days=60`);
   const steps = useApi<{ days: { date: string; steps: number }[] }>(`/steps?date=${date}`);
@@ -54,23 +71,34 @@ export default function Progress() {
 
   async function saveWeight() {
     const v = Number(kg.replace(",", "."));
-    if (!(v > 30 && v < 250)) return Alert.alert("Enter your weight in kg");
-    await api("PUT", "/weight", { date, kg: v });
-    setKg("");
-    void weight.reload();
+    if (!(v > 30 && v < 250)) return toast("Enter your weight in kg, e.g. 72.5", "error");
+    try {
+      await api("PUT", "/weight", { date, kg: v });
+      setKg("");
+      toast(`Weight saved: ${v} kg`);
+      void weight.reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
   }
 
   async function saveSteps() {
     const v = parseInt(stepInput, 10);
-    if (!(v >= 0)) return;
-    await api("PUT", "/steps", { days: [{ date, steps: v }], source: "manual" });
-    setStepInput("");
-    void steps.reload();
+    if (!(v >= 0)) return toast("Enter a number of steps", "error");
+    try {
+      await api("PUT", "/steps", { days: [{ date, steps: v }], source: "manual" });
+      setStepInput("");
+      toast(`${v.toLocaleString()} steps saved`);
+      void steps.reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
   }
 
   async function sync() {
     const r = await syncSteps();
-    if (!r.ok) Alert.alert("Steps", r.reason);
+    if (!r.ok) toast(r.reason ?? "Couldn't read steps from this phone", "info");
+    else toast("Steps synced");
     void steps.reload();
   }
 
@@ -82,76 +110,88 @@ export default function Progress() {
   return (
     <Screen refreshing={weight.loading} onRefresh={() => { void weight.reload(); void steps.reload(); void lifts.reload(); }}>
       <Card>
-        <Row style={{ justifyContent: "space-between" }}>
-          <T variant="h3">Body weight</T>
-          {weight.data?.latest ? <T variant="h3">{weight.data.latest.trend} kg</T> : null}
-        </Row>
-        {weight.data?.weeklyRate != null ? <T color={colors.text}>{weight.data.weeklyRate > 0 ? "+" : ""}{weight.data.weeklyRate} kg/week</T> : null}
+        <CardHeader icon="scale" color={section.progress} title="Body weight"
+          subtitle={weight.data?.weeklyRate != null ? `${weight.data.weeklyRate > 0 ? "+" : ""}${weight.data.weeklyRate.toFixed(2)} kg per week` : "Trend from your weigh-ins"}
+          right={weight.data?.latest ? <T variant="h2">{weight.data.latest.trend.toFixed(1)}<T variant="small"> kg</T></T> : undefined} />
         <T variant="small">{rateMessage(weight.data?.weeklyRate ?? null, weight.data?.latest?.trend, weight.data?.goal)}</T>
         {pts.length > 1 ? (
           <>
             <LineChart
               width={chartW}
-              series={[{ values: pts.map((p) => p.kg), color: colors.faint, dots: true, strokeWidth: 0 }, { values: pts.map((p) => p.trend), color: colors.primary, strokeWidth: 3 }]}
+              series={[{ values: pts.map((p) => p.kg), color: colors.faint, dots: true, strokeWidth: 0 }, { values: pts.map((p) => p.trend), color: section.progress, strokeWidth: 3 }]}
               labels={pts.map((p) => shortDay(p.date))}
             />
-            <T variant="small">Dots = scale weight · Line = trend (smooths out water and food)</T>
+            <T variant="small" color={colors.faint}>Dots = scale weight · line = trend, which smooths out water and food</T>
           </>
-        ) : null}
+        ) : (
+          <T variant="small" color={colors.faint}>Your chart appears after two weigh-ins.</T>
+        )}
         <Row>
           <Input style={{ flex: 1, minWidth: 140 }} placeholder="Today's weight (kg)" value={kg} onChangeText={setKg} keyboardType="decimal-pad" />
-          <Button title="Save" onPress={saveWeight} />
+          <Button title="Save" variant="secondary" onPress={saveWeight} disabled={!kg} />
         </Row>
       </Card>
 
       <Card>
-        <Row style={{ justifyContent: "space-between" }}>
-          <T variant="h3">Steps · last 7 days</T>
-          {Platform.OS === "ios" ? <Button title="Sync" variant="secondary" style={{ height: 36 }} onPress={sync} /> : null}
-        </Row>
-        <BarChart width={chartW} values={last7.map((d) => stepsByDate.get(d) ?? 0)} labels={last7.map((d) => shortDay(d).split(" ")[0])} goal={user?.profile?.stepGoal ?? 8000} />
+        <CardHeader icon="footsteps" color={section.today} title="Steps" subtitle={`Last 7 days · goal ${(user?.profile?.stepGoal ?? 8000).toLocaleString()}`}
+          right={Platform.OS === "ios" ? <Button title="Sync" icon="sync" variant="ghost" style={{ height: 34, paddingHorizontal: 8 }} onPress={sync} /> : undefined} />
+        <BarChart width={chartW} values={last7.map((d) => stepsByDate.get(d) ?? 0)} labels={last7.map((d) => weekdayShort(d))} goal={user?.profile?.stepGoal ?? 8000} color={section.today} />
         <Row>
           <Input style={{ flex: 1, minWidth: 140 }} placeholder="Enter today's steps" value={stepInput} onChangeText={setStepInput} keyboardType="number-pad" />
-          <Button title="Save" variant="secondary" onPress={saveSteps} />
+          <Button title="Save" variant="secondary" onPress={saveSteps} disabled={!stepInput} />
         </Row>
       </Card>
 
       <Card>
-        <T variant="h3">Strength</T>
+        <CardHeader icon="trending-up" color={section.progress} title="Strength" subtitle="Estimated 1-rep max per lift" />
         {lifts.data?.lifts.length ? (
           <>
-            <Chips options={lifts.data.lifts.slice(0, 8).map((l) => ({ label: l.name, value: l.exerciseId }))} value={currentLift} onChange={setLiftId} />
-            {liftPoints.length ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <Chips options={lifts.data.lifts.slice(0, 10).map((l) => ({ label: l.name, value: l.exerciseId }))} value={currentLift} onChange={setLiftId} wrap={false} />
+            </ScrollView>
+            {liftPoints.length === 1 ? (
+              <T variant="small">Your trend line appears after a second session of this lift. Latest: <T variant="small" color={colors.text}>{liftPoints[0].e1rm} kg</T></T>
+            ) : liftPoints.length > 1 ? (
               <>
-                <LineChart width={chartW} series={[{ values: liftPoints.map((p) => p.e1rm), color: colors.accent, dots: true }]} labels={liftPoints.map((p) => shortDay(p.date))} unit="" />
-                <T variant="small">Estimated 1-rep max (kg) from your best set each session. Latest: {liftPoints.at(-1)!.e1rm} kg
+                <LineChart width={chartW} series={[{ values: liftPoints.map((p) => p.e1rm), color: section.progress, dots: true, strokeWidth: 3 }]} labels={liftPoints.map((p) => shortDay(p.date))} unit="" />
+                <T variant="small">Latest: <T variant="small" color={colors.text}>{liftPoints.at(-1)!.e1rm} kg</T>
                   {liftPoints.at(-1)!.topSet ? ` (${liftPoints.at(-1)!.topSet!.weight} kg × ${liftPoints.at(-1)!.topSet!.reps})` : ""}</T>
               </>
             ) : null}
           </>
-        ) : <T variant="small">Finish a workout to start tracking strength.</T>}
+        ) : <EmptyState icon="trending-up" title="No lifts tracked yet" text="Finish a workout and your estimated 1-rep max for each lift will be charted here." />}
       </Card>
 
       <Card>
-        <T variant="h3">Account</T>
-        <T variant="small">{user?.name} · {user?.email}</T>
-        <Button title="Edit profile & plan" variant="secondary" onPress={() => router.push("/onboarding")} />
-        {user?.aiConsent ? (
-          <Button title="Stop sharing my data with the AI coach" variant="secondary" onPress={revokeAi} />
-        ) : null}
-        {user?.photoConsent ? (
-          <Button title="Stop sending food photos for recognition" variant="secondary" onPress={revokePhoto} />
-        ) : null}
-        <Button title="Log out" variant="danger" onPress={() => void logout().then(() => router.replace("/login"))} />
+        <Row style={{ gap: 12 }}>
+          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primarySoft, alignItems: "center", justifyContent: "center" }}>
+            <T variant="h2" color={colors.primary}>{(user?.name ?? "?").trim().charAt(0).toUpperCase()}</T>
+          </View>
+          <View style={{ flex: 1 }}>
+            <T variant="h3">{user?.name}</T>
+            <T variant="small" numberOfLines={1}>{user?.email}</T>
+          </View>
+        </Row>
+        <View style={{ marginTop: 4 }}>
+          <ListRow first icon="create-outline" label="Edit profile & plan" detail="Goal, diet, training days, program" onPress={() => router.push("/onboarding")} />
+          <ListRow icon="lock-closed-outline" label="Change password" onPress={() => router.push("/change-password")} />
+          {user?.aiConsent ? <ListRow icon="chatbubbles-outline" label="Stop sharing my data with the AI coach" onPress={revokeAi} /> : null}
+          {user?.photoConsent ? <ListRow icon="camera-outline" label="Stop sending food photos for recognition" onPress={revokePhoto} /> : null}
+          <ListRow icon="log-out-outline" label="Log out" onPress={confirmLogout} />
+          <ListRow icon="phone-portrait-outline" label="Log out of all devices" detail="If you lost a phone" onPress={confirmLogoutEverywhere} />
+        </View>
       </Card>
 
       <Card>
-        <T variant="h3">Help & legal</T>
-        <T variant="small">{HEALTH_NOTICE}</T>
-        {PRIVACY_URL ? <Button title="Privacy policy" variant="ghost" onPress={() => openUrl(PRIVACY_URL)} /> : null}
-        {TERMS_URL ? <Button title="Terms of use" variant="ghost" onPress={() => openUrl(TERMS_URL)} /> : null}
-        {SUPPORT_EMAIL ? <Button title="Contact support" variant="ghost" onPress={() => openUrl(`mailto:${SUPPORT_EMAIL}`)} /> : null}
-        <Button title="Delete account" variant="danger" onPress={() => router.push("/delete-account")} />
+        <CardHeader icon="help-buoy" color={colors.accent} title="Help & legal" />
+        <View style={{ marginTop: 4 }}>
+          <ListRow first icon="compass-outline" label="Take the app tour again" onPress={() => router.push("/tour?replay=1")} />
+          {SUPPORT_EMAIL ? <ListRow icon="mail-outline" label="Contact support" detail={SUPPORT_EMAIL} onPress={() => openUrl(`mailto:${SUPPORT_EMAIL}`)} /> : null}
+          {PRIVACY_URL ? <ListRow icon="shield-checkmark-outline" label="Privacy policy" onPress={() => openUrl(PRIVACY_URL)} /> : null}
+          {TERMS_URL ? <ListRow icon="document-text-outline" label="Terms of use" onPress={() => openUrl(TERMS_URL)} /> : null}
+          <ListRow danger icon="trash-outline" label="Delete account" detail="Permanently erases all your data" onPress={() => router.push("/delete-account")} />
+        </View>
+        <T variant="small" color={colors.faint}>{HEALTH_NOTICE}</T>
       </Card>
     </Screen>
   );

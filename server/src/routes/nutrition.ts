@@ -282,6 +282,72 @@ r.post("/nutrition/log-photo", async (req, res) => {
   res.status(201).json({ count: entries.length });
 });
 
+const mealSchema = z.enum(["breakfast", "lunch", "snacks", "dinner"]);
+
+/**
+ * Edits a logged entry: its meal, and/or its amount.
+ * Entries from the food database are recalculated from the food. Others (photo estimates, quick adds)
+ * have no food to recalculate from, so their nutrients scale with the amount.
+ */
+r.patch("/nutrition/log/:id", async (req, res) => {
+  const body = parse(z.object({
+    meal: mealSchema.optional(),
+    quantity: z.number().positive().max(5000).optional(),
+    servingLabel: z.string().max(80).optional(),
+  }), req.body);
+  const entry = await FoodLog.findOne({ _id: req.params.id, user: me(req)._id });
+  if (!entry) throw new HttpError(404, "Entry not found");
+  if (body.meal) entry.meal = body.meal;
+
+  if (body.quantity !== undefined || body.servingLabel !== undefined) {
+    const quantity = body.quantity ?? entry.quantity ?? 1;
+    const food = entry.food ? await Food.findOne({ _id: entry.food, ...accessible(req) }).lean() : null;
+    if (food) {
+      const label = body.servingLabel ?? entry.servingLabel ?? "grams";
+      const serving = food.servings.find((s) => s.label === label) ?? { label: "grams", grams: 1 };
+      const grams = Math.round((serving.grams ?? 1) * quantity * 10) / 10;
+      entry.set({ servingLabel: serving.label, quantity, grams, nutrients: scaleNutrients(food.per100g as Nutrients, grams) });
+    } else {
+      const factor = quantity / (entry.quantity || 1);
+      const old = entry.nutrients as unknown as Nutrients;
+      const scaled = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, Math.round((old[k] ?? 0) * factor * 100) / 100])) as Nutrients;
+      entry.set({ quantity, grams: Math.round(entry.grams * factor * 10) / 10, nutrients: scaled });
+    }
+  }
+  await entry.save();
+  res.json({ entry: entry.toObject() });
+});
+
+/** Copies one meal from another day, e.g. "same breakfast as yesterday". */
+r.post("/nutrition/copy", async (req, res) => {
+  const body = parse(z.object({ from: dateSchema, to: dateSchema, meal: mealSchema }), req.body);
+  if (body.from === body.to) throw new HttpError(400, "Pick a different day to copy from");
+  const source = await FoodLog.find({ user: me(req)._id, date: body.from, meal: body.meal }).sort({ createdAt: 1 }).limit(50).lean();
+  if (!source.length) return res.json({ count: 0 });
+  await FoodLog.insertMany(source.map(({ _id, createdAt, updatedAt, ...e }) => ({ ...e, date: body.to })));
+  res.status(201).json({ count: source.length });
+});
+
+/** Logs calories and macros directly, for food that isn't in the database (e.g. a restaurant meal). */
+r.post("/nutrition/quick", async (req, res) => {
+  const body = parse(z.object({
+    date: dateSchema,
+    meal: mealSchema,
+    name: z.string().trim().max(80).optional(),
+    kcal: z.number().min(1).max(5000),
+    protein: z.number().min(0).max(500).default(0),
+    carbs: z.number().min(0).max(1000).default(0),
+    fat: z.number().min(0).max(500).default(0),
+  }), req.body);
+  const nutrients = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, 0])) as Nutrients;
+  Object.assign(nutrients, { kcal: body.kcal, protein: body.protein, carbs: body.carbs, fat: body.fat });
+  const entry = await FoodLog.create({
+    user: me(req)._id, date: body.date, meal: body.meal,
+    foodName: body.name || "Quick add", grams: 0, servingLabel: "quick add", quantity: 1, nutrients,
+  });
+  res.status(201).json({ entry: entry.toObject() });
+});
+
 r.delete("/nutrition/log/:id", async (req, res) => {
   const out = await FoodLog.deleteOne({ _id: req.params.id, user: me(req)._id });
   if (!out.deletedCount) throw new HttpError(404, "Entry not found");

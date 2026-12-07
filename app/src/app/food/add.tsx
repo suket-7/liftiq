@@ -2,18 +2,22 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
-import { Button, Card, Chips, Input, Row, Screen, T } from "@/components/ui";
+import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, Skeleton, T } from "@/components/ui";
 import { api, type Food, type Meal } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { colors } from "@/lib/theme";
+import { useToast } from "@/lib/toast";
 
 export default function AddFood() {
+  const toast = useToast();
   const params = useLocalSearchParams<{ meal?: Meal; date?: string; foodId?: string }>();
   const date = params.date ?? localDate();
   const [meal, setMeal] = useState<Meal>(params.meal ?? "lunch");
   const [q, setQ] = useState("");
   const [dietOnly, setDietOnly] = useState(true);
   const [results, setResults] = useState<Food[]>([]);
+  /** The search the current results are for; while it differs from what's typed, a search is running. */
+  const [resultsFor, setResultsFor] = useState<string | null>(null);
   const [recent, setRecent] = useState<{ food: Food; servingLabel?: string; quantity?: number }[]>([]);
   const [selected, setSelected] = useState<Food | null>(null);
   const [serving, setServing] = useState<string>("grams");
@@ -27,12 +31,15 @@ export default function AddFood() {
 
   // Debounced search.
   useEffect(() => {
+    const key = `${q}|${dietOnly}`;
     const t = setTimeout(() => {
       api<{ foods: Food[] }>("GET", `/foods/search?q=${encodeURIComponent(q)}${dietOnly ? "&filter=diet" : ""}`)
-        .then((r) => setResults(r.foods)).catch(() => {});
+        .then((r) => setResults(r.foods)).catch(() => {}).finally(() => setResultsFor(key));
     }, 250);
     return () => clearTimeout(t);
   }, [q, dietOnly]);
+
+  const searching = resultsFor !== `${q}|${dietOnly}`;
 
   function pick(f: Food, servingLabel?: string, quantity?: number) {
     setSelected(f);
@@ -52,6 +59,7 @@ export default function AddFood() {
     setSaving(true);
     try {
       await api("POST", "/nutrition/log", { date, meal, foodId: selected._id, servingLabel: serving, quantity: Number(qty.replace(",", ".")) });
+      toast(`Added ${selected.name} to ${meal}`);
       router.back();
     } catch (e) {
       Alert.alert("Couldn't add", (e as Error).message);
@@ -63,7 +71,7 @@ export default function AddFood() {
   if (selected) {
     return (
       <Screen>
-        <Pressable onPress={() => setSelected(null)}><Row><Ionicons name="chevron-back" size={18} color={colors.accent} /><T color={colors.accent}>Back to search</T></Row></Pressable>
+        <Pressable onPress={() => setSelected(null)} accessibilityRole="button" accessibilityLabel="Back to search" hitSlop={8}><Row><Ionicons name="chevron-back" size={18} color={colors.accent} /><T color={colors.accent}>Back to search</T></Row></Pressable>
         <T variant="h2">{selected.name}</T>
         {selected.brand ? <T variant="small">{selected.brand}</T> : null}
         {selected.communityAdded ? (
@@ -77,7 +85,15 @@ export default function AddFood() {
           <Chips options={[{ label: "Breakfast", value: "breakfast" }, { label: "Lunch", value: "lunch" }, { label: "Snacks", value: "snacks" }, { label: "Dinner", value: "dinner" }]} value={meal} onChange={(v) => setMeal(v as Meal)} />
           <T variant="label">Portion</T>
           <Chips options={selected.servings.map((s) => ({ label: s.label === "grams" ? "grams" : `${s.label} (${s.grams} g)`, value: s.label }))} value={serving} onChange={(v) => { setServing(v); setQty(v === "grams" ? "100" : "1"); }} />
-          <Input label={serving === "grams" ? "Grams" : "How many"} value={qty} onChangeText={setQty} keyboardType="decimal-pad" />
+          <Row style={{ alignItems: "flex-end" }}>
+            <IconButton icon="remove" label="Less" style={{ backgroundColor: colors.cardAlt }}
+              onPress={() => setQty((v) => String(Math.max(serving === "grams" ? 10 : 0.5, Math.round(((Number(v.replace(",", ".")) || 0) - (serving === "grams" ? 10 : 0.5)) * 100) / 100)))} />
+            <View style={{ flex: 1 }}>
+              <Input label={serving === "grams" ? "Grams" : "How many"} value={qty} onChangeText={setQty} keyboardType="decimal-pad" style={{ textAlign: "center" }} />
+            </View>
+            <IconButton icon="add" label="More" style={{ backgroundColor: colors.cardAlt }}
+              onPress={() => setQty((v) => String(Math.round(((Number(v.replace(",", ".")) || 0) + (serving === "grams" ? 10 : 0.5)) * 100) / 100))} />
+          </Row>
         </Card>
         <Card>
           <Row style={{ justifyContent: "space-between" }}>
@@ -92,7 +108,7 @@ export default function AddFood() {
           </Row>
           <T variant="small">Iron {n("iron").toFixed(1)} mg · Calcium {Math.round(n("calcium"))} mg · B12 {n("b12").toFixed(2)} µg · Sodium {Math.round(n("sodium"))} mg</T>
         </Card>
-        <Button title={`Add to ${meal}`} onPress={add} loading={saving} disabled={grams <= 0} />
+        <Button title={`Add to ${meal}`} icon="add" onPress={add} loading={saving} disabled={grams <= 0} />
       </Screen>
     );
   }
@@ -103,10 +119,10 @@ export default function AddFood() {
         <View style={{ flex: 1 }}>
           <Input placeholder="Search: roti, dal, paneer, biryani..." value={q} onChangeText={setQ} autoFocus />
         </View>
-        <Pressable onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Scan a barcode" onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
           <Ionicons name="barcode-outline" size={26} color="#05210F" />
         </Pressable>
-        <Pressable accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
           <Ionicons name="camera-outline" size={26} color="#05210F" />
         </Pressable>
       </Row>
@@ -119,8 +135,11 @@ export default function AddFood() {
         </>
       ) : null}
       <T variant="label">{q ? "Results" : "All foods"}</T>
-      {results.map((f) => <FoodRow key={f._id} food={f} onPress={() => pick(f)} />)}
-      {q && results.length === 0 ? <T variant="small">No match. Try another name, scan a barcode, or add it from the label.</T> : null}
+      {searching && !results.length ? <><Skeleton height={52} radius={10} /><Skeleton height={52} radius={10} /><Skeleton height={52} radius={10} /></> : null}
+      {results.map((f) => <FadeIn key={f._id}><FoodRow food={f} onPress={() => pick(f)} /></FadeIn>)}
+      {q && !searching && results.length === 0 ? (
+        <EmptyState icon="search" title={`No match for "${q}"`} text="Try another name (e.g. chapati instead of roti), scan the barcode, or add it from the label." />
+      ) : null}
       <Button title="Add a food from its nutrition label" variant="secondary" onPress={() => router.push(`/food/custom?meal=${meal}&date=${date}`)} />
     </Screen>
   );
@@ -130,7 +149,7 @@ function FoodRow({ food, onPress }: { food: Food; onPress: () => void }) {
   const s = food.servings[0];
   const kcal = s && s.label !== "grams" ? Math.round((food.per100g.kcal * s.grams) / 100) : Math.round(food.per100g.kcal);
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => ({ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border, opacity: pressed ? 0.6 : 1 })}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${food.name}${food.brand ? `, ${food.brand}` : ""}, ${kcal} calories`} style={({ pressed }) => ({ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border, opacity: pressed ? 0.6 : 1 })}>
       <Row style={{ justifyContent: "space-between" }}>
         <T style={{ flex: 1 }} numberOfLines={1}>{food.name}{food.brand ? ` · ${food.brand}` : ""}</T>
         <T variant="small" color={colors.text}>{kcal} kcal</T>

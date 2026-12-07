@@ -2,11 +2,12 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Alert, View } from "react-native";
-import { Bar, Button, Card, Loading, Ring, Row, Screen, T } from "@/components/ui";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Bar, Button, Card, CardHeader, CountUp, IconBadge, Loading, Ring, Row, Screen, T } from "@/components/ui";
 import { api, type Insight, type Nutrients, type Plan, type Readiness, type Targets, type WeightPoint } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
-import { bandColor, colors } from "@/lib/theme";
+import { bandColor, colors, section } from "@/lib/theme";
 import { useApi } from "@/lib/useApi";
 
 interface Dashboard {
@@ -22,10 +23,18 @@ interface Dashboard {
   insights: Insight[];
 }
 
+function greeting(hour: number) {
+  if (hour < 5) return "Up late";
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
 export default function Today() {
   const date = localDate();
   const { data, error, loading, reload } = useApi<Dashboard>(`/dashboard?date=${date}`);
   const [starting, setStarting] = useState(false);
+  const insets = useSafeAreaInsets();
 
   // Pull the latest step count from the phone each time Today opens (iPhone only).
   useFocusEffect(useCallback(() => {
@@ -48,53 +57,58 @@ export default function Today() {
     }
   }
 
+  const firstName = data.name.split(" ")[0];
+  const tint = bandColor(r.band);
+  const capitalize = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
   return (
     <Screen refreshing={loading} onRefresh={reload}>
-      <T variant="h2">Hi {data.name.split(" ")[0]} 👋</T>
+      <View style={{ height: insets.top }} />
 
-      {/* Readiness */}
-      <Card onPress={() => router.push("/(tabs)/recovery")}>
-        <Row style={{ gap: 16 }}>
-          <Ring value={r.score} max={100} size={96} stroke={10} color={bandColor(r.band)}>
-            <T variant="h2">{r.score}</T>
+      {/* Hero: greeting and readiness, tinted by how ready you are */}
+      <Card style={{ paddingVertical: 20 }} onPress={() => router.push("/(tabs)/recovery")}
+        accessibilityLabel={`${greeting(new Date().getHours())}, ${firstName}. Readiness ${r.score} out of 100. ${r.headline}. Opens recovery.`}>
+        <T variant="small">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</T>
+        <T variant="h1">{greeting(new Date().getHours())}, {firstName}</T>
+        <Row style={{ gap: 16, marginTop: 6 }}>
+          <Ring value={r.score} max={100} size={100} stroke={10} color={tint}>
+            <CountUp value={r.score} />
             <T variant="small">ready</T>
           </Ring>
           <View style={{ flex: 1, gap: 4 }}>
-            <T variant="label">Readiness</T>
-            <T variant="h3" color={bandColor(r.band)}>{r.headline}</T>
+            <T variant="label" color={tint}>Readiness</T>
+            <T variant="h3">{r.headline}</T>
             <T variant="small">{r.advice}</T>
           </View>
         </Row>
         {data.sleep.lastNight == null ? (
-          <Button title="Log sleep & check-in (10 sec)" variant="secondary" onPress={() => router.push("/checkin")} />
+          <Button title="Log sleep & check-in (10 sec)" icon="moon" variant="secondary" onPress={() => router.push("/checkin")} />
         ) : null}
       </Card>
 
       {/* Today's workout */}
       <Card>
-        <Row style={{ justifyContent: "space-between" }}>
-          <View style={{ flex: 1 }}>
-            <T variant="label">{`Today's workout · ${data.nextWorkout.program.name}`}</T>
-            <T variant="h3">{data.nextWorkout.dayName}</T>
-          </View>
-          <Ionicons name="barbell" size={24} color={colors.primary} />
-        </Row>
-        {data.nextWorkout.exercises.slice(0, 4).map((e) => (
-          <Row key={e.exerciseId} style={{ justifyContent: "space-between" }}>
-            <T variant="small" color={colors.text} numberOfLines={1}>{e.name}</T>
-            <T variant="small">{e.sets} × {e.suggestion.weight != null ? `${e.suggestion.weight} kg × ${e.suggestion.reps}` : `${e.repMin}-${e.repMax}`}</T>
-          </Row>
-        ))}
-        {data.nextWorkout.exercises.length > 4 ? <T variant="small">+{data.nextWorkout.exercises.length - 4} more</T> : null}
-        {r.band === "low" ? <T variant="small" color={colors.warn}>Volume reduced by one set per exercise because readiness is low.</T> : null}
-        <Button title="Start workout" onPress={startWorkout} loading={starting} />
+        <CardHeader icon="barbell" color={section.train} title={data.nextWorkout.dayName} subtitle={`Today's workout · ${data.nextWorkout.program.name}`} />
+        <View style={{ gap: 6, marginTop: 4 }}>
+          {data.nextWorkout.exercises.slice(0, 4).map((e) => (
+            <Row key={e.exerciseId} style={{ justifyContent: "space-between" }}>
+              <T variant="small" color={colors.text} numberOfLines={1} style={{ flex: 1 }}>{e.name}</T>
+              <T variant="small">{e.sets} × {e.suggestion.weight != null ? `${e.suggestion.weight} kg × ${e.suggestion.reps}` : `${e.repMin}-${e.repMax}`}</T>
+            </Row>
+          ))}
+          {data.nextWorkout.exercises.length > 4 ? <T variant="small" color={colors.faint}>+{data.nextWorkout.exercises.length - 4} more</T> : null}
+        </View>
+        {r.band === "low" ? <T variant="small" color={colors.warn}>One set less per exercise today, because readiness is low.</T> : null}
+        <Button title="Start workout" icon="play" onPress={startWorkout} loading={starting} />
       </Card>
 
       {/* Nutrition */}
-      <Card onPress={() => router.push("/(tabs)/food")}>
-        <Row style={{ gap: 16 }}>
-          <Ring value={today.kcal} max={t.kcal} size={96} stroke={10} color={today.kcal > t.kcal * 1.05 ? colors.danger : colors.primary}>
-            <T variant="h3">{Math.abs(kcalLeft)}</T>
+      <Card onPress={() => router.push("/(tabs)/food")} accessibilityLabel={`${Math.abs(kcalLeft)} calories ${kcalLeft >= 0 ? "left" : "over"} today. Opens food log.`}>
+        <CardHeader icon="restaurant" color={section.food} title="Nutrition" subtitle={`Target ${t.kcal.toLocaleString()} kcal`}
+          right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
+        <Row style={{ gap: 16, marginTop: 4 }}>
+          <Ring value={today.kcal} max={t.kcal} size={96} stroke={10} color={kcalLeft < -t.kcal * 0.05 ? colors.danger : section.food}>
+            <CountUp variant="h3" value={Math.abs(kcalLeft)} />
             <T variant="small">{kcalLeft >= 0 ? "kcal left" : "kcal over"}</T>
           </Ring>
           <View style={{ flex: 1, gap: 8 }}>
@@ -106,38 +120,50 @@ export default function Today() {
       </Card>
 
       {/* Steps, sleep, weight */}
-      <Row style={{ alignItems: "stretch" }}>
-        <Card style={{ flex: 1 }} onPress={() => router.push("/(tabs)/progress")}>
-          <Ionicons name="footsteps" size={18} color={colors.accent} />
-          <T variant="h3">{data.steps.today?.toLocaleString() ?? "-"}</T>
-          <T variant="small">of {data.steps.goal.toLocaleString()} steps</T>
-        </Card>
-        <Card style={{ flex: 1 }} onPress={() => router.push("/checkin")}>
-          <Ionicons name="moon" size={18} color={colors.accent} />
-          <T variant="h3">{data.sleep.lastNight != null ? `${data.sleep.lastNight.toFixed(1)} h` : "-"}</T>
-          <T variant="small">sleep last night</T>
-        </Card>
-        <Card style={{ flex: 1 }} onPress={() => router.push("/(tabs)/progress")}>
-          <Ionicons name="scale" size={18} color={colors.accent} />
-          <T variant="h3">{data.weight.latest ? `${data.weight.latest.trend}` : "-"}</T>
-          <T variant="small">{data.weight.weeklyRate != null ? `${data.weight.weeklyRate > 0 ? "+" : ""}${data.weight.weeklyRate} kg/wk` : "kg trend"}</T>
-        </Card>
+      <Row style={{ alignItems: "stretch", gap: 12 }}>
+        <StatTile icon="footsteps" color={section.today} value={data.steps.today?.toLocaleString() ?? "–"} label={`of ${data.steps.goal.toLocaleString()} steps`}
+          onPress={() => router.push("/(tabs)/progress")} a11y={`${data.steps.today ?? 0} of ${data.steps.goal} steps`} />
+        <StatTile icon="moon" color={section.recovery} value={data.sleep.lastNight != null ? `${data.sleep.lastNight.toFixed(1)} h` : "–"} label="sleep last night"
+          onPress={() => router.push("/checkin")} a11y={data.sleep.lastNight != null ? `${data.sleep.lastNight.toFixed(1)} hours of sleep last night` : "Sleep not logged. Opens check-in."} />
+        <StatTile icon="scale" color={section.progress} value={data.weight.latest ? `${data.weight.latest.trend.toFixed(1)}` : "–"}
+          label={data.weight.weeklyRate != null ? `kg · ${data.weight.weeklyRate > 0 ? "+" : ""}${data.weight.weeklyRate.toFixed(2)}/wk` : "kg trend"}
+          onPress={() => router.push("/(tabs)/progress")} a11y={data.weight.latest ? `Weight trend ${data.weight.latest.trend.toFixed(1)} kilograms` : "Weight not logged"} />
       </Row>
 
       {/* Insights */}
       {data.insights.length ? (
         <Card>
-          <T variant="label">Insights</T>
+          <CardHeader icon="bulb" color={colors.warn} title="Insights" subtitle="What stands out in your data" />
           {data.insights.map((i) => (
-            <View key={i.id} style={{ gap: 2, paddingVertical: 4 }}>
-              <T variant="h3">{i.title}</T>
-              <T variant="small">{i.text}</T>
-            </View>
+            <Row key={i.id} style={{ gap: 10, alignItems: "flex-start", marginTop: 4 }}>
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warn, marginTop: 8 }} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <T style={{ fontWeight: "700" }}>{i.title}</T>
+                <T variant="small">{capitalize(i.text)}</T>
+              </View>
+            </Row>
           ))}
         </Card>
       ) : null}
 
-      <Button title="Ask the AI coach" variant="secondary" onPress={() => router.push("/coach")} />
+      {/* AI coach */}
+      <Card tint={section.coach} onPress={() => router.push("/coach")} accessibilityLabel="Ask the AI coach">
+        <CardHeader icon="chatbubbles" color={section.coach} title="Ask the AI coach" subtitle="Questions answered from your own data"
+          right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
+      </Card>
     </Screen>
+  );
+}
+
+/** A small square stat (steps, sleep, weight). Three of these share a row evenly. */
+function StatTile({ icon, color, value, label, onPress, a11y }: {
+  icon: "footsteps" | "moon" | "scale"; color: string; value: string; label: string; onPress: () => void; a11y: string;
+}) {
+  return (
+    <Card style={{ flex: 1, gap: 6, padding: 14 }} onPress={onPress} accessibilityLabel={a11y}>
+      <IconBadge icon={icon} color={color} size={32} />
+      <T variant="h3" numberOfLines={1}>{value}</T>
+      <T variant="small" numberOfLines={2}>{label}</T>
+    </Card>
   );
 }

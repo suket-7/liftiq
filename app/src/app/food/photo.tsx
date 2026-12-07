@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { localDate } from "@/lib/date";
 import { openUrl, PRIVACY_URL } from "@/lib/legal";
 import { colors } from "@/lib/theme";
+import { useToast } from "@/lib/toast";
 
 interface ItemRow { item: PhotoItem; include: boolean; grams: string; useEstimate: boolean }
 
@@ -27,6 +28,7 @@ async function prepare(uri: string, width: number) {
 }
 
 export default function PhotoLog() {
+  const toast = useToast();
   const params = useLocalSearchParams<{ meal?: Meal; date?: string }>();
   const date = params.date || localDate();
   const { setUser } = useAuth();
@@ -75,7 +77,7 @@ export default function PhotoLog() {
     try {
       const img = await prepare(asset.uri, asset.width);
       setPhoto(img.uri);
-      const r = await api<{ items: PhotoItem[]; notes: string; remaining: number }>("POST", "/foods/photo", { image: img.base64, mimeType: "image/jpeg" });
+      const r = await api<{ items: PhotoItem[]; notes: string; remaining: number }>("POST", "/foods/photo", { image: img.base64, mimeType: "image/jpeg" }, { timeoutMs: 90_000 });
       setRows(r.items.map((item) => ({ item, include: true, grams: String(item.grams), useEstimate: !item.food })));
       setNotes(r.notes);
       setStatus((s) => (s ? { ...s, remaining: r.remaining } : s));
@@ -102,6 +104,7 @@ export default function PhotoLog() {
           ...(r.item.food && !r.useEstimate ? { foodId: r.item.food._id } : { estimate: r.item.estimate }),
         })),
       });
+      toast(`Added ${chosen.length} item${chosen.length === 1 ? "" : "s"} to ${meal}`);
       router.back();
     } catch (e) {
       Alert.alert("Couldn't add", (e as Error).message);
@@ -204,8 +207,8 @@ export default function PhotoLog() {
 
       {!analyzing ? (
         <>
-          <Button title={photo ? "Take another photo" : "Take a photo"} variant={rows?.length ? "secondary" : "primary"} onPress={() => void pick("camera")} />
-          <Button title="Choose from gallery" variant="secondary" onPress={() => void pick("library")} />
+          <Button title={photo ? "Take another photo" : "Take a photo"} icon="camera" variant={rows?.length ? "secondary" : "primary"} onPress={() => void pick("camera")} />
+          <Button title="Choose from gallery" icon="images-outline" variant="secondary" onPress={() => void pick("library")} />
           {!photo ? <T variant="small">Tip: shoot from above, with the whole plate in frame, in good light.</T> : null}
           <T variant="small" color={colors.faint}>{`${status.remaining} of ${status.dailyLimit} photo scans left today`}</T>
         </>

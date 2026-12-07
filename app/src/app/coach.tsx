@@ -1,13 +1,39 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { Alert, Animated, Easing, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, Card, Chips, T } from "@/components/ui";
+import { Button, Card, Chips, FadeIn, T } from "@/components/ui";
 import { api, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { openUrl, PRIVACY_URL } from "@/lib/legal";
 import { localDate } from "@/lib/date";
+import { haptic } from "@/lib/haptics";
+import { useReducedMotion } from "@/lib/motion";
 import { colors } from "@/lib/theme";
+
+/** Three dots that bounce while the coach is writing. */
+function Typing() {
+  const reduced = useReducedMotion();
+  const dots = useState(() => [0, 1, 2].map(() => new Animated.Value(0)))[0];
+  useEffect(() => {
+    if (reduced) return;
+    const loops = dots.map((d, i) => Animated.loop(Animated.sequence([
+      Animated.delay(i * 140),
+      Animated.timing(d, { toValue: 1, duration: 300, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(d, { toValue: 0, duration: 300, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      Animated.delay((2 - i) * 140),
+    ])));
+    loops.forEach((l) => l.start());
+    return () => loops.forEach((l) => l.stop());
+  }, [dots, reduced]);
+  return (
+    <View accessibilityLabel="Coach is typing" style={{ alignSelf: "flex-start", flexDirection: "row", gap: 5, padding: 14, borderRadius: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, marginTop: 4 }}>
+      {dots.map((d, i) => (
+        <Animated.View key={i} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.muted, transform: [{ translateY: d.interpolate({ inputRange: [0, 1], outputRange: [0, -5] }) }] }} />
+      ))}
+    </View>
+  );
+}
 
 interface Msg { _id: string; role: "user" | "assistant"; content: string }
 
@@ -49,11 +75,12 @@ export default function Coach() {
   async function send(message: string) {
     const m = message.trim();
     if (!m || sending) return;
+    haptic.tap();
     setText("");
     setSending(true);
     setMessages((prev) => [...prev, { _id: `tmp-${Date.now()}`, role: "user", content: m }]);
     try {
-      const r = await api<{ reply: Msg }>("POST", "/coach/messages", { message: m, date: localDate() });
+      const r = await api<{ reply: Msg }>("POST", "/coach/messages", { message: m, date: localDate() }, { timeoutMs: 90_000 });
       setMessages((prev) => [...prev, r.reply]);
     } catch (e) {
       setMessages((prev) => [...prev, { _id: `err-${Date.now()}`, role: "assistant", content: (e as Error).message }]);
@@ -90,25 +117,28 @@ export default function Coach() {
           </View>
         }
         renderItem={({ item }) => (
+          <FadeIn style={{ alignSelf: item.role === "user" ? "flex-end" : "flex-start", maxWidth: "88%" }}>
           <View style={{
-            alignSelf: item.role === "user" ? "flex-end" : "flex-start", maxWidth: "88%", padding: 12, borderRadius: 14,
+            padding: 12, borderRadius: 16, borderBottomRightRadius: item.role === "user" ? 4 : 16, borderBottomLeftRadius: item.role === "user" ? 16 : 4,
             backgroundColor: item.role === "user" ? colors.primaryDark : colors.card, borderWidth: item.role === "user" ? 0 : 1, borderColor: colors.border,
           }}>
             <T>{item.content}</T>
           </View>
+          </FadeIn>
         )}
-        ListFooterComponent={sending ? <ActivityIndicator color={colors.primary} style={{ marginTop: 8, alignSelf: "flex-start" }} /> : undefined}
+        ListFooterComponent={sending ? <Typing /> : undefined}
       />
       {needsConsent ? null : <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: 12 + insets.bottom, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card }}>
         <TextInput
           value={text}
           onChangeText={setText}
           placeholder="Ask your coach..."
+          accessibilityLabel="Message to your coach"
           placeholderTextColor={colors.faint}
           multiline
           style={{ flex: 1, maxHeight: 120, minHeight: 44, backgroundColor: colors.cardAlt, borderRadius: 22, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, color: colors.text, fontSize: 16 }}
         />
-        <Pressable onPress={() => send(text)} disabled={!text.trim() || sending} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: text.trim() ? colors.primary : colors.cardAlt, alignItems: "center", justifyContent: "center", alignSelf: "flex-end" }}>
+        <Pressable onPress={() => send(text)} disabled={!text.trim() || sending} accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: !text.trim() || sending }} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: text.trim() ? colors.primary : colors.cardAlt, alignItems: "center", justifyContent: "center", alignSelf: "flex-end" }}>
           <Ionicons name="arrow-up" size={22} color={text.trim() ? "#05210F" : colors.faint} />
         </Pressable>
       </View>}

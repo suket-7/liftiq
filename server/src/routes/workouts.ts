@@ -3,10 +3,10 @@ import { z } from "zod";
 import { EXERCISE_BY_ID, EXERCISES } from "../data/exercises";
 import { PROGRAMS } from "../data/programs";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { Workout } from "../models";
+import { Routine, User, Workout, type UserDoc } from "../models";
 import { dateParam } from "../services/dates";
 import { nextWorkout, readinessFor, targetsFor } from "../services/snapshot";
-import { bestE1rm, e1rm, workingSets, type SetLike } from "../services/training";
+import { bestE1rm, e1rm, suggestNext, workingSets, type SetLike } from "../services/training";
 
 const r = Router();
 r.use(auth);
@@ -36,12 +36,82 @@ const exerciseSchema = z.object({
   sets: z.array(setSchema).max(20),
 });
 
-/** Start a workout: from the planned session (fromPlan) or empty. */
+// ---------- Favourite exercises ----------
+r.put("/me/favorites", async (req, res) => {
+  const body = parse(z.object({ exerciseId: z.string().refine((id) => EXERCISE_BY_ID.has(id), "unknown exercise"), favorite: z.boolean() }), req.body);
+  const update = body.favorite ? { $addToSet: { favoriteExercises: body.exerciseId } } : { $pull: { favoriteExercises: body.exerciseId } };
+  const updated = await User.findByIdAndUpdate(me(req)._id, update, { returnDocument: "after" }).lean<UserDoc>();
+  res.json({ favoriteExercises: updated?.favoriteExercises ?? [] });
+});
+
+// ---------- My workouts (routines) ----------
+const MAX_ROUTINES = 30;
+const routineSchema = z.object({
+  name: z.string().trim().min(1, "give it a name").max(60),
+  exercises: z.array(z.object({
+    exerciseId: z.string().refine((id) => EXERCISE_BY_ID.has(id), "unknown exercise"),
+    sets: z.number().int().min(1).max(10),
+    repMin: z.number().int().min(1).max(100),
+    repMax: z.number().int().min(1).max(100),
+  }).refine((e) => e.repMax >= e.repMin, "the highest reps can't be below the lowest")).min(1, "add at least one exercise").max(20),
+});
+
+r.get("/routines", async (req, res) => {
+  const routines = await Routine.find({ user: me(req)._id }).sort({ lastUsedAt: -1, updatedAt: -1 }).lean();
+  res.json({ routines });
+});
+
+r.post("/routines", async (req, res) => {
+  const body = parse(routineSchema, req.body);
+  if (await Routine.countDocuments({ user: me(req)._id }) >= MAX_ROUTINES) throw new HttpError(400, `You can save up to ${MAX_ROUTINES} workouts. Delete one you don't use first.`);
+  const routine = await Routine.create({ ...body, user: me(req)._id });
+  res.status(201).json({ routine: routine.toObject() });
+});
+
+r.put("/routines/:id", async (req, res) => {
+  const body = parse(routineSchema, req.body);
+  const routine = await Routine.findOneAndUpdate({ _id: req.params.id, user: me(req)._id }, body, { returnDocument: "after" }).lean();
+  if (!routine) throw new HttpError(404, "Workout not found");
+  res.json({ routine });
+});
+
+r.delete("/routines/:id", async (req, res) => {
+  const out = await Routine.deleteOne({ _id: req.params.id, user: me(req)._id });
+  if (!out.deletedCount) throw new HttpError(404, "Workout not found");
+  res.json({ ok: true });
+});
+
+/** Start a workout: from one of the user's routines (routineId), the planned session (fromPlan), or empty. */
 r.post("/workouts", async (req, res) => {
-  const body = parse(z.object({ date: dateSchema, fromPlan: z.boolean().default(true) }), req.body);
+  const body = parse(z.object({
+    date: dateSchema, fromPlan: z.boolean().default(true), routineId: z.string().regex(/^[a-f0-9]{24}$/).optional(),
+  }), req.body);
   const user = me(req);
   const open = await Workout.findOne({ user: user._id, finishedAt: null }).lean();
   if (open) return res.json({ workout: open, resumed: true });
+
+  if (body.routineId) {
+    const routine = await Routine.findOneAndUpdate({ _id: body.routineId, user: user._id }, { lastUsedAt: new Date() }, { returnDocument: "after" }).lean();
+    if (!routine) throw new HttpError(404, "Workout not found");
+    const { targets } = await targetsFor(user, body.date);
+    const readiness = await readinessFor(user, body.date, targets);
+    // Suggested weights come from the last time each exercise was done, the same way as for programs.
+    const history = await Workout.find(
+      { user: user._id, finishedAt: { $ne: null }, "exercises.exerciseId": { $in: routine.exercises.map((e) => e.exerciseId) } },
+      { "exercises.exerciseId": 1, "exercises.sets": 1 },
+    ).sort({ date: -1, startedAt: -1 }).limit(60).lean();
+    const w = await Workout.create({
+      user: user._id, date: body.date, dayName: routine.name,
+      exercises: routine.exercises.map((e) => {
+        const lastSets = history.find((h) => h.exercises.some((x) => x.exerciseId === e.exerciseId))
+          ?.exercises.find((x) => x.exerciseId === e.exerciseId)?.sets as SetLike[] | undefined;
+        const s = suggestNext(EXERCISE_BY_ID.get(e.exerciseId)!, e.repMin, e.repMax, lastSets ?? null, readiness.band);
+        const sets = readiness.band === "low" ? Math.max(1, e.sets - 1) : e.sets;
+        return { exerciseId: e.exerciseId, repMin: e.repMin, repMax: e.repMax, sets: Array.from({ length: sets }, () => ({ weight: s.weight ?? 0, reps: s.reps, rir: null, done: false })) };
+      }),
+    });
+    return res.status(201).json({ workout: w.toObject() });
+  }
 
   if (!body.fromPlan) {
     const w = await Workout.create({ user: user._id, date: body.date, dayName: "Custom workout", exercises: [] });
@@ -127,6 +197,29 @@ r.get("/stats/exercise/:exerciseId", async (req, res) => {
     return { date: w.date, e1rm: bestE1rm(sets), topSet: best ? { weight: best.weight, reps: best.reps, rir: best.rir } : null };
   }).filter((p) => p.e1rm > 0);
   res.json({ exercise: EXERCISE_BY_ID.get(id), points });
+});
+
+/**
+ * What the user did the last time they trained each exercise (working sets only), for "Last time: 60 kg × 8" hints.
+ * ?ids=bench_press,squat  &exclude=<workout id being logged>
+ */
+r.get("/stats/last-sets", async (req, res) => {
+  const ids = String(req.query.ids ?? "").split(",").map((s) => s.trim()).filter((id) => EXERCISE_BY_ID.has(id)).slice(0, 30);
+  if (!ids.length) return res.json({ last: {} });
+  const exclude = typeof req.query.exclude === "string" && /^[a-f0-9]{24}$/.test(req.query.exclude) ? req.query.exclude : null;
+  // The latest workouts containing any of these exercises; 60 is plenty to find each one's most recent session.
+  const recent = await Workout.find(
+    { user: me(req)._id, finishedAt: { $ne: null }, "exercises.exerciseId": { $in: ids }, ...(exclude ? { _id: { $ne: exclude } } : {}) },
+    { date: 1, "exercises.exerciseId": 1, "exercises.sets": 1 },
+  ).sort({ date: -1, finishedAt: -1 }).limit(60).lean();
+
+  const last: Record<string, { date: string; sets: Array<{ weight: number; reps: number; rir: number | null }> }> = {};
+  for (const w of recent) for (const e of w.exercises) {
+    if (!ids.includes(e.exerciseId) || last[e.exerciseId]) continue;
+    const sets = workingSets(e.sets as SetLike[]);
+    if (sets.length) last[e.exerciseId] = { date: w.date, sets: sets.map((s) => ({ weight: s.weight ?? 0, reps: s.reps ?? 0, rir: s.rir ?? null })) };
+  }
+  res.json({ last });
 });
 
 /** Exercises the user has logged, with current best e1RM. */

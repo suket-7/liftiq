@@ -14,6 +14,14 @@ function resolveBaseUrl(): string {
 export const API_URL = resolveBaseUrl();
 
 let authToken: string | null = null;
+
+/**
+ * Resolves once the saved login has been read from the phone at startup. Every request waits for it,
+ * so no screen can call the server before the app knows who is logged in.
+ */
+let resolveAuthLoaded: () => void = () => {};
+const authLoaded = new Promise<void>((resolve) => { resolveAuthLoaded = resolve; });
+export const markAuthLoaded = () => resolveAuthLoaded();
 let onUnauthorized: (() => void) | null = null;
 export const setAuthToken = (t: string | null) => { authToken = t; };
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
@@ -22,22 +30,40 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: Record<string, unknown>) { super(message); }
 }
 
-export async function api<T = any>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+/** How long to wait before giving up, so a weak connection shows "try again" instead of spinning forever. */
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+export async function api<T = any>(
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown,
+  opts: { timeoutMs?: number } = {},
+): Promise<T> {
+  await authLoaded;
   let res: Response;
+  const sentToken = authToken; // the login this request was made with
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
     res = await fetch(`${API_URL}${path}`, {
       method,
-      headers: { "Content-Type": "application/json", ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      headers: { "Content-Type": "application/json", ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
     });
   } catch {
-    throw new ApiError(0, __DEV__
-      ? `Can't reach the server at ${API_URL}. Is it running, and is your phone on the same Wi-Fi?`
-      : "Can't reach LiftIQ. Check your internet connection and try again.");
+    throw new ApiError(0, timedOut
+      ? "LiftIQ is taking too long to respond. Check your connection and try again."
+      : __DEV__
+        ? `Can't reach the server at ${API_URL}. Is it running, and is your phone on the same Wi-Fi?`
+        : "Can't reach LiftIQ. Check your internet connection and try again.");
+  } finally {
+    clearTimeout(timer);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && authToken) onUnauthorized?.();
+    // Only a request made with the current login can end the session. (A request sent before the
+    // saved login finished loading also gets 401, and must not log the user out.)
+    if (res.status === 401 && sentToken && sentToken === authToken) onUnauthorized?.();
     throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`, data);
   }
   return data as T;
@@ -64,7 +90,12 @@ export interface Profile {
   sleepGoalHours?: number;
 }
 
-export interface User { id: string; name: string; email: string; onboarded: boolean; profile?: Profile; disclaimerAccepted?: boolean; aiConsent?: boolean; photoConsent?: boolean }
+export interface User {
+  id: string; name: string; email: string; onboarded: boolean; profile?: Profile;
+  disclaimerAccepted?: boolean; aiConsent?: boolean; photoConsent?: boolean; favoriteExercises?: string[];
+  /** False until the first-run tour is finished or skipped. (Missing on older servers: then no tour.) */
+  tourSeen?: boolean;
+}
 
 export interface PhotoEstimate { kcal: number; protein: number; carbs: number; fat: number; fiber: number }
 export interface PhotoItem { name: string; grams: number; confidence: "high" | "medium" | "low"; food: Food | null; estimate: PhotoEstimate }
@@ -93,7 +124,12 @@ export interface WorkoutSet { weight: number; reps: number; rir?: number | null;
 export interface WorkoutExercise { exerciseId: string; repMin?: number; repMax?: number; sets: WorkoutSet[] }
 export interface Workout { _id: string; date: string; dayName?: string; programId?: string; startedAt: string; finishedAt?: string | null; exercises: WorkoutExercise[]; notes?: string }
 
-export interface Exercise { id: string; name: string; primary: string[]; secondary: string[]; equipment: string; increment: number; compound: boolean }
+export type Equipment = "barbell" | "dumbbell" | "machine" | "cable" | "bodyweight";
+export interface Exercise { id: string; name: string; primary: string[]; secondary: string[]; equipment: Equipment; increment: number; compound: boolean; pattern?: string }
+
+/** A workout the user built and saved ("My workouts"). */
+export interface RoutineExercise { exerciseId: string; sets: number; repMin: number; repMax: number }
+export interface Routine { _id: string; name: string; exercises: RoutineExercise[]; lastUsedAt?: string; updatedAt?: string }
 
 export interface Food {
   _id: string; name: string; brand?: string; category?: string; diet?: string;
