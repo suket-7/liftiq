@@ -4,11 +4,13 @@ import { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { Bar, Button, Card, CardHeader, Chips, CountUp, IconButton, Input, Loading, Ring, Row, Screen, Sheet, Stepper, T } from "@/components/ui";
 import { WaterCard } from "@/components/WaterCard";
+import { SyncStatus } from "@/components/SyncStatus";
 import { api, type FoodEntry, type Meal, type Nutrients, type Targets } from "@/lib/api";
 import { localDate, prettyDate, shiftDate } from "@/lib/date";
 import { haptic } from "@/lib/haptics";
 import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { newClientId, send, useOutbox } from "@/lib/outbox";
 import { useApi } from "@/lib/useApi";
 
 const MEALS: { key: Meal; label: string; icon: "sunny-outline" | "restaurant-outline" | "cafe-outline" | "moon-outline" }[] = [
@@ -33,7 +35,9 @@ function entryDetail(e: FoodEntry) {
 export default function FoodTab() {
   const toast = useToast();
   const [date, setDate] = useState(localDate());
-  const { data, error, loading, reload } = useApi<Day>(`/nutrition/day?date=${date}`);
+  const { data, error, loading, reload, stale } = useApi<Day>(`/nutrition/day?date=${date}`);
+  // Entries logged without internet, shown until they're sent.
+  const pending = useOutbox().flatMap((i) => (i.preview?.kind === "food" && i.preview.date === date ? [{ id: i.id, ...i.preview }] : []));
   const [showMicros, setShowMicros] = useState(false);
   const [editing, setEditing] = useState<FoodEntry | null>(null);
   const [quickMeal, setQuickMeal] = useState<Meal | null>(null);
@@ -41,7 +45,8 @@ export default function FoodTab() {
   const [saveMeal, setSaveMeal] = useState<{ meal: Meal; label: string } | null>(null);
 
   if (!data) return <Loading error={error} onRetry={reload} />;
-  const { totals, targets: t } = data;
+  const t = data.targets;
+  const totals = Object.fromEntries(Object.entries(data.totals).map(([k, v]) => [k, v + pending.reduce((n, p) => n + ((p.nutrients as Record<string, number>)[k] ?? 0), 0)])) as Nutrients;
   const left = Math.round(t.kcal - totals.kcal);
   const isToday = date >= localDate();
 
@@ -62,6 +67,7 @@ export default function FoodTab() {
 
   return (
     <Screen refreshing={loading} onRefresh={reload}>
+      <SyncStatus stale={stale} />
       <Row style={{ justifyContent: "space-between" }}>
         <IconButton icon="chevron-back" label="Previous day" onPress={() => setDate(shiftDate(date, -1))} />
         <Pressable onPress={() => setDate(localDate())} disabled={isToday} accessibilityRole="button" accessibilityLabel={isToday ? `Showing today` : `Showing ${prettyDate(date)}. Tap to go to today.`}>
@@ -102,8 +108,9 @@ export default function FoodTab() {
       </Card>
 
       {MEALS.map((m) => {
+        const waiting = pending.filter((p) => p.meal === m.key);
         const items = data.entries.filter((e) => e.meal === m.key);
-        const kcal = Math.round(items.reduce((n, e) => n + e.nutrients.kcal, 0));
+        const kcal = Math.round([...items, ...waiting].reduce((n, e) => n + e.nutrients.kcal, 0));
         return (
           <Card key={m.key}>
             <CardHeader icon={m.icon} color={section.food} title={m.label} subtitle={items.length ? `${kcal} kcal · ${items.length} item${items.length === 1 ? "" : "s"}` : "Nothing logged yet"}
@@ -130,7 +137,19 @@ export default function FoodTab() {
                 <T variant="small">{entryDetail(e)}</T>
               </Pressable>
             ))}
-            {!items.length ? (
+            {waiting.map((p) => (
+              <View key={p.id} style={{ paddingVertical: 8 }} accessible accessibilityLabel={`${p.foodName}, waiting to sync`}>
+                <Row style={{ justifyContent: "space-between" }}>
+                  <T style={{ flex: 1 }} numberOfLines={1} color={colors.muted}>{p.foodName}</T>
+                  <T variant="small">{Math.round(p.nutrients.kcal)} kcal</T>
+                </Row>
+                <Row style={{ gap: 4 }}>
+                  <Ionicons name="cloud-upload-outline" size={12} color={colors.warn} />
+                  <T variant="small" color={colors.warn}>Waiting to sync</T>
+                </Row>
+              </View>
+            ))}
+            {!items.length && !waiting.length ? (
               <Row style={{ justifyContent: "flex-end" }}>
                 <Button
                   title="Same as yesterday" icon="copy-outline" variant="ghost" style={{ height: 36, paddingHorizontal: 8 }}
@@ -240,8 +259,12 @@ function QuickAddSheet({ meal, date, onClose, onAdded }: { meal: Meal | null; da
     if (!meal) return;
     setBusy(true);
     try {
-      await api("POST", "/nutrition/quick", { date, meal, name: name.trim() || undefined, kcal: num(kcal), protein: num(protein), carbs: num(carbs), fat: num(fat) });
-      toast(`Added to ${label.toLowerCase()}`);
+      const nutrients = { kcal: num(kcal), protein: num(protein), carbs: num(carbs), fat: num(fat), fiber: 0, iron: 0, calcium: 0, b12: 0, vitD: 0, sodium: 0, potassium: 0, magnesium: 0, zinc: 0 };
+      const r = await send({
+        method: "POST", path: "/nutrition/quick", body: { date, meal, name: name.trim() || undefined, kcal: nutrients.kcal, protein: nutrients.protein, carbs: nutrients.carbs, fat: nutrients.fat, clientId: newClientId() },
+        preview: { kind: "food", date, meal, foodName: name.trim() || "Quick add", grams: 0, servingLabel: "quick add", quantity: 1, nutrients },
+      });
+      toast(r.queued ? "Saved on this phone. It will sync when you're back online" : `Added to ${label.toLowerCase()}`, r.queued ? "info" : "success");
       setName(""); setKcal(""); setProtein(""); setCarbs(""); setFat("");
       onAdded();
     } catch (e) {

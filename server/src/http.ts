@@ -47,6 +47,14 @@ export async function auth(req: Request, _res: Response, next: NextFunction) {
 
 export const me = (req: Request) => req.user!;
 
+export const isAdmin = (user: { email: string }) => config.adminEmails.includes(user.email.toLowerCase());
+
+/** For food-review routes: only emails listed in ADMIN_EMAILS. */
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  if (!req.user || !isAdmin(req.user)) throw new HttpError(403, "Only reviewers can do this");
+  next();
+}
+
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
   if (err && typeof err === "object" && "code" in err && (err as { code: unknown }).code === 11000) {

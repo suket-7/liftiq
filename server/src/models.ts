@@ -88,6 +88,9 @@ const FoodSchema = new Schema(
     barcode: { type: String, index: true, sparse: true },
     brand: String,
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
+    /** Checked by a reviewer against an official source (IFCT 2017 or the packet label). */
+    verified: { type: Boolean, default: false },
+    verifiedAt: Date,
   },
   { timestamps: true },
 );
@@ -96,6 +99,20 @@ FoodSchema.index({ name: "text", aliases: "text" });
 // (Foods users type in from a label may share a barcode: each user can have their own.)
 FoodSchema.index({ barcode: 1 }, { unique: true, partialFilterExpression: { source: "openfoodfacts" }, name: "barcode_openfoodfacts_unique" });
 export const Food = mongoose.model("Food", FoodSchema);
+
+// ---------- Problems users report with a food's values ----------
+const FoodReportSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    food: { type: Schema.Types.ObjectId, ref: "Food", required: true, index: true },
+    foodName: { type: String, required: true },
+    reason: { type: String, enum: ["wrong_values", "wrong_name", "duplicate", "other"], required: true },
+    note: String,
+    status: { type: String, enum: ["open", "fixed", "dismissed"], default: "open", index: true },
+  },
+  { timestamps: true },
+);
+export const FoodReport = mongoose.model("FoodReport", FoodReportSchema);
 
 // ---------- Food log ----------
 const FoodLogSchema = new Schema(
@@ -109,10 +126,13 @@ const FoodLogSchema = new Schema(
     servingLabel: String,
     quantity: Number,
     nutrients: { type: NutrientsSchema, required: true }, // snapshot for this entry
+    /** Set by the app for entries made offline, so a retried upload isn't logged twice. */
+    clientId: String,
   },
   { timestamps: true },
 );
 FoodLogSchema.index({ user: 1, date: 1 });
+FoodLogSchema.index({ user: 1, clientId: 1 }, { unique: true, partialFilterExpression: { clientId: { $type: "string" } } });
 export const FoodLog = mongoose.model("FoodLog", FoodLogSchema);
 
 // ---------- Workout ----------
@@ -249,6 +269,23 @@ const MeasurementSchema = new Schema(
 );
 MeasurementSchema.index({ user: 1, date: 1 }, { unique: true });
 export const Measurement = mongoose.model("Measurement", MeasurementSchema);
+
+/** Cardio and sports sessions (several per day allowed). */
+const CardioLogSchema = new Schema(
+  {
+    ...dayKey,
+    activity: { type: String, required: true },
+    minutes: { type: Number, required: true },
+    intensity: { type: String, enum: ["easy", "moderate", "hard"], required: true },
+    distanceKm: Number,
+    /** Estimated calories at the time of logging (MET × kg × hours). */
+    kcal: { type: Number, required: true },
+    notes: String,
+  },
+  { timestamps: true },
+);
+CardioLogSchema.index({ user: 1, date: -1 });
+export const CardioLog = mongoose.model("CardioLog", CardioLogSchema);
 
 /** Water drunk in a day, in millilitres. */
 const WaterLogSchema = new Schema({ ...dayKey, ml: { type: Number, required: true } }, { timestamps: true });

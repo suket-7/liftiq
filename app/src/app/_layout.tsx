@@ -3,8 +3,12 @@ import { StatusBar } from "expo-status-bar";
 import { AuthProvider } from "@/lib/auth";
 import { colors } from "@/lib/theme";
 import { ToastProvider } from "@/lib/toast";
+import { useEffect } from "react";
+import { startOutbox } from "@/lib/outbox";
 
 export default function RootLayout() {
+  // Send changes made without internet whenever the connection is back.
+  useEffect(() => startOutbox(), []);
   return (
     <AuthProvider>
       <ToastProvider>
@@ -32,6 +36,10 @@ export default function RootLayout() {
           <Stack.Screen name="coach" options={{ title: "AI Coach" }} />
           <Stack.Screen name="exercises" options={{ title: "Exercise library" }} />
           <Stack.Screen name="reminders" options={{ title: "Reminders" }} />
+          <Stack.Screen name="cardio" options={{ title: "Cardio & sports" }} />
+          <Stack.Screen name="programs" options={{ title: "Programs" }} />
+          <Stack.Screen name="plan-builder" options={{ title: "Build my plan" }} />
+          <Stack.Screen name="admin/foods" options={{ title: "Food review" }} />
           <Stack.Screen name="achievements" options={{ title: "Streaks & badges" }} />
           <Stack.Screen name="recipe/[id]" options={{ title: "Recipe" }} />
           <Stack.Screen name="exercise/[id]" options={{ title: "Exercise" }} />

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { EXERCISE_BY_ID, EXERCISES } from "../data/exercises";
 import { PROGRAMS } from "../data/programs";
+import { generatePlan } from "../services/generator";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
 import { ExerciseNote, Routine, User, Workout, type UserDoc } from "../models";
 import { nextWorkout, readinessFor, targetsFor } from "../services/snapshot";
@@ -11,8 +12,33 @@ import { addDays, dateParam } from "../services/dates";
 const r = Router();
 r.use(auth);
 
+const MAX_ROUTINES = 30;
+
 r.get("/exercises", (_req, res) => res.json({ exercises: EXERCISES }));
 r.get("/programs", (_req, res) => res.json({ programs: PROGRAMS }));
+
+/**
+ * Builds a plan from a few answers. With save: true it is stored as "My workouts"
+ * (replacing a plan generated earlier), ready to start any day.
+ */
+const PLAN_PREFIX = "My plan · ";
+r.post("/programs/generate", async (req, res) => {
+  const body = parse(z.object({
+    days: z.number().int().min(2).max(6),
+    equipment: z.enum(["gym", "dumbbells", "bodyweight"]),
+    focus: z.enum(["balanced", "upper", "glutes", "strength"]).default("balanced"),
+    level: z.enum(["beginner", "intermediate", "advanced"]).default("intermediate"),
+    save: z.boolean().default(false),
+  }), req.body);
+  const plan = generatePlan(body);
+  if (body.save) {
+    const others = await Routine.countDocuments({ user: me(req)._id, name: { $not: new RegExp(`^${PLAN_PREFIX}`) } });
+    if (others + plan.days.length > MAX_ROUTINES) throw new HttpError(400, `Saving this plan would go over ${MAX_ROUTINES} saved workouts. Delete a few first.`);
+    await Routine.deleteMany({ user: me(req)._id, name: new RegExp(`^${PLAN_PREFIX}`) });
+    await Routine.insertMany(plan.days.map((d) => ({ user: me(req)._id, name: PLAN_PREFIX + d.name, exercises: d.exercises })));
+  }
+  res.json({ plan: { ...plan, days: plan.days.map((d) => ({ ...d, exercises: d.exercises.map((e) => ({ ...e, name: EXERCISE_BY_ID.get(e.exerciseId)!.name })) })) }, saved: body.save });
+});
 
 /** Today's planned session, adjusted for readiness. */
 r.get("/workouts/next", async (req, res) => {
@@ -48,7 +74,6 @@ r.put("/me/favorites", async (req, res) => {
 });
 
 // ---------- My workouts (routines) ----------
-const MAX_ROUTINES = 30;
 const routineSchema = z.object({
   name: z.string().trim().min(1, "give it a name").max(60),
   exercises: z.array(z.object({

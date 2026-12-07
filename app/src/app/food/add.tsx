@@ -2,11 +2,13 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
-import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, SectionHeader, Skeleton, T } from "@/components/ui";
-import { api, type Food, type Meal } from "@/lib/api";
+import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, SectionHeader, Sheet, Skeleton, T } from "@/components/ui";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { api, ApiError, type Food, type Meal, type Nutrients } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { colors } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { newClientId, send } from "@/lib/outbox";
 
 export default function AddFood() {
   const toast = useToast();
@@ -26,6 +28,7 @@ export default function AddFood() {
   const [meals, setMeals] = useState<SavedMealRow[]>([]);
   const [recipes, setRecipes] = useState<RecipeRow[]>([]);
   const [logging, setLogging] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
 
   // Reload my meals and recipes whenever this screen comes back into view (e.g. after making a recipe).
   useFocusEffect(useCallback(() => {
@@ -58,7 +61,7 @@ export default function AddFood() {
 
 
   useEffect(() => {
-    api<{ recent: typeof recent }>("GET", "/foods/recent").then((r) => setRecent(r.recent)).catch(() => {});
+    api<{ recent: typeof recent }>("GET", "/foods/recent").then((r) => { setRecent(r.recent); void rememberFoods(r.recent.map((x) => x.food)); }).catch(() => {});
     if (params.foodId) api<{ food: Food }>("GET", `/foods/${params.foodId}`).then((r) => pick(r.food)).catch((e: Error) => Alert.alert("Couldn't open this food", e.message));
   }, [params.foodId]);
 
@@ -67,7 +70,10 @@ export default function AddFood() {
     const key = `${q}|${dietOnly}`;
     const t = setTimeout(() => {
       api<{ foods: Food[] }>("GET", `/foods/search?q=${encodeURIComponent(q)}${dietOnly ? "&filter=diet" : ""}`)
-        .then((r) => setResults(r.foods)).catch(() => {}).finally(() => setResultsFor(key));
+        .then((r) => { setResults(r.foods); void rememberFoods(r.foods); })
+        // Offline: search the foods this phone has already seen.
+        .catch(async (e) => { if (e instanceof ApiError && e.status === 0) setResults(await searchRemembered(q)); })
+        .finally(() => setResultsFor(key));
     }, 250);
     return () => clearTimeout(t);
   }, [q, dietOnly]);
@@ -100,8 +106,14 @@ export default function AddFood() {
     if (!selected || grams <= 0) return;
     setSaving(true);
     try {
-      await api("POST", "/nutrition/log", { date, meal, foodId: selected._id, servingLabel: serving, quantity: Number(qty.replace(",", ".")) });
-      toast(`Added ${selected.name} to ${meal}`);
+      const quantity = Number(qty.replace(",", "."));
+      // Works offline too: kept on the phone (and shown in the log) until it can be sent.
+      const nutrients = Object.fromEntries(Object.entries(selected.per100g).map(([k, v]) => [k, Math.round(((v as number) * grams) / 100 * 100) / 100])) as Nutrients;
+      const r = await send({
+        method: "POST", path: "/nutrition/log", body: { date, meal, foodId: selected._id, servingLabel: serving, quantity, clientId: newClientId() },
+        preview: { kind: "food", date, meal, foodName: selected.brand ? `${selected.name} (${selected.brand})` : selected.name, grams, servingLabel: serving, quantity, nutrients },
+      });
+      toast(r.queued ? "Saved on this phone. It will sync when you're back online" : `Added ${selected.name} to ${meal}`, r.queued ? "info" : "success");
       router.back();
     } catch (e) {
       Alert.alert("Couldn't add", (e as Error).message);
@@ -114,7 +126,15 @@ export default function AddFood() {
     return (
       <Screen>
         <Pressable onPress={() => setSelected(null)} accessibilityRole="button" accessibilityLabel="Back to search" hitSlop={8}><Row><Ionicons name="chevron-back" size={18} color={colors.accent} /><T color={colors.accent}>Back to search</T></Row></Pressable>
-        <T variant="h2">{selected.name}</T>
+        <Row style={{ gap: 8, flexWrap: "wrap" }}>
+          <T variant="h2">{selected.name}</T>
+          {selected.verified ? (
+            <Row style={{ gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: colors.primarySoft }}>
+              <Ionicons name="checkmark-circle" size={14} color={colors.primary} />
+              <T variant="small" color={colors.primary} style={{ fontWeight: "700" }}>Verified</T>
+            </Row>
+          ) : null}
+        </Row>
         {selected.brand ? <T variant="small">{selected.brand}</T> : null}
         {selected.communityAdded ? (
           <>
@@ -151,6 +171,8 @@ export default function AddFood() {
           <T variant="small">Iron {n("iron").toFixed(1)} mg · Calcium {Math.round(n("calcium"))} mg · B12 {n("b12").toFixed(2)} µg · Sodium {Math.round(n("sodium"))} mg</T>
         </Card>
         <Button title={`Add to ${meal}`} icon="add" onPress={add} loading={saving} disabled={grams <= 0} />
+        <Button title="Report a problem with this food" icon="flag-outline" variant="ghost" onPress={() => setReporting(true)} />
+        <ReportSheet food={reporting ? selected : null} onClose={() => setReporting(false)} />
       </Screen>
     );
   }
@@ -232,3 +254,66 @@ function FoodRow({ food, onPress }: { food: Food; onPress: () => void }) {
 
 interface SavedMealRow { _id: string; name: string; items: { foodName: string }[]; kcal: number; protein: number }
 interface RecipeRow { _id: string; name: string; foodId: string; servingLabel?: string; perServing: { kcal: number; protein: number } | null }
+
+const REASONS = [
+  { label: "Wrong calories or macros", value: "wrong_values" },
+  { label: "Wrong name", value: "wrong_name" },
+  { label: "Duplicate", value: "duplicate" },
+  { label: "Something else", value: "other" },
+];
+
+/** Sends a problem with a food to the review queue. */
+function ReportSheet({ food, onClose }: { food: Food | null; onClose: () => void }) {
+  const toast = useToast();
+  const [reason, setReason] = useState("wrong_values");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    if (!food) return;
+    setBusy(true);
+    try {
+      await api("POST", `/foods/${food._id}/report`, { reason, note: note.trim() || undefined });
+      toast("Thanks. We'll check it against the official values");
+      setNote("");
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet visible={!!food} onClose={onClose} title="Report a problem">
+      <T variant="small">{food?.name}. Reviewers check reports against IFCT 2017 tables or the packet label.</T>
+      <Chips options={REASONS} value={reason} onChange={setReason} />
+      <Input value={note} onChangeText={setNote} placeholder="What looks wrong? e.g. the packet says 120 kcal per 100 g" multiline maxLength={300}
+        style={{ height: 80, paddingTop: 12, textAlignVertical: "top" }} />
+      <Button title="Send report" icon="send" onPress={send} loading={busy} />
+    </Sheet>
+  );
+}
+
+// ---------- Foods remembered on this phone, so search works without internet ----------
+// Under the screen-cache prefix, so logging out clears it too.
+const FOOD_CACHE = "liftiq_cache:foods";
+const MAX_REMEMBERED = 400;
+
+async function rememberFoods(foods: Food[]) {
+  if (!foods.length) return;
+  try {
+    const old: Food[] = JSON.parse((await AsyncStorage.getItem(FOOD_CACHE)) ?? "[]");
+    const byId = new Map(old.map((f) => [f._id, f]));
+    for (const f of foods) byId.delete(f._id);
+    const merged = [...foods, ...byId.values()].slice(0, MAX_REMEMBERED); // newest first
+    await AsyncStorage.setItem(FOOD_CACHE, JSON.stringify(merged));
+  } catch {
+    // Not critical: offline search just has fewer foods.
+  }
+}
+
+async function searchRemembered(q: string): Promise<Food[]> {
+  const all: Food[] = JSON.parse((await AsyncStorage.getItem(FOOD_CACHE).catch(() => null)) ?? "[]");
+  const s = q.trim().toLowerCase();
+  if (!s) return all.slice(0, 40);
+  return all.filter((f) => f.name.toLowerCase().includes(s) || (f.brand ?? "").toLowerCase().includes(s)).slice(0, 25);
+}

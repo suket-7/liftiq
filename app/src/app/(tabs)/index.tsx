@@ -6,6 +6,7 @@ import { Alert, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Bar, Button, Card, CardHeader, CountUp, IconBadge, Loading, Ring, Row, Screen, T } from "@/components/ui";
 import { WaterCard } from "@/components/WaterCard";
+import { SyncStatus } from "@/components/SyncStatus";
 import { remindersSupported } from "@/lib/reminders";
 import { api, type Insight, type Nutrients, type Plan, type Readiness, type Targets, type WeightPoint } from "@/lib/api";
 import { localDate } from "@/lib/date";
@@ -36,7 +37,7 @@ function greeting(hour: number) {
 
 export default function Today() {
   const date = localDate();
-  const { data, error, loading, reload } = useApi<Dashboard>(`/dashboard?date=${date}`);
+  const { data, error, loading, reload, stale } = useApi<Dashboard>(`/dashboard?date=${date}`);
   const [starting, setStarting] = useState(false);
   const insets = useSafeAreaInsets();
   const summary = useApi<{ streaks: { logging: number; workoutWeeks: number } }>(`/progress/summary?date=${date}`);
@@ -77,6 +78,7 @@ export default function Today() {
   return (
     <Screen refreshing={loading} onRefresh={() => { void reload(); void summary.reload(); }}>
       <View style={{ height: insets.top }} />
+      <SyncStatus stale={stale} />
 
       {/* Hero: greeting and readiness, tinted by how ready you are */}
       <Card style={{ paddingVertical: 20 }} onPress={() => router.push("/(tabs)/recovery")}

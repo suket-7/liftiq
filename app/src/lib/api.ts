@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { setOnline } from "./network";
 
 /**
  * API base URL. In development the app reaches the server on the same PC that
@@ -51,6 +52,7 @@ export async function api<T = any>(
       signal: controller.signal,
     });
   } catch {
+    setOnline(false);
     throw new ApiError(0, timedOut
       ? "LiftIQ is taking too long to respond. Check your connection and try again."
       : __DEV__
@@ -59,6 +61,7 @@ export async function api<T = any>(
   } finally {
     clearTimeout(timer);
   }
+  setOnline(true);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     // Only a request made with the current login can end the session. (A request sent before the
@@ -95,6 +98,8 @@ export interface User {
   disclaimerAccepted?: boolean; aiConsent?: boolean; photoConsent?: boolean; favoriteExercises?: string[];
   /** False until the first-run tour is finished or skipped. (Missing on older servers: then no tour.) */
   tourSeen?: boolean;
+  /** Can review and correct foods (server's ADMIN_EMAILS). */
+  isAdmin?: boolean;
 }
 
 export interface PhotoEstimate { kcal: number; protein: number; carbs: number; fat: number; fiber: number }
@@ -133,7 +138,7 @@ export interface Routine { _id: string; name: string; exercises: RoutineExercise
 
 export interface Food {
   _id: string; name: string; brand?: string; category?: string; diet?: string;
-  per100g: Nutrients; servings: { label: string; grams: number }[]; source: string; barcode?: string; communityAdded?: boolean;
+  per100g: Nutrients; servings: { label: string; grams: number }[]; source: string; barcode?: string; communityAdded?: boolean; /** checked by a reviewer */ verified?: boolean;
 }
 export interface FoodEntry { _id: string; date: string; meal: Meal; foodName: string; grams: number; servingLabel?: string; quantity?: number; nutrients: Nutrients }
 export type Meal = "breakfast" | "lunch" | "snacks" | "dinner";

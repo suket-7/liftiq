@@ -18,6 +18,7 @@ export default function Train() {
   const active = useApi<{ workout: Workout | null }>("/workouts/active");
   const history = useApi<{ workouts: HistoryItem[] }>("/workouts");
   const routines = useApi<{ routines: Routine[] }>("/routines");
+  const cardio = useApi<{ minutes: number; kcal: number; sessions: unknown[] }>(`/cardio?date=${date}&days=7`);
   const { byId } = useExercises();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -37,7 +38,7 @@ export default function Train() {
     }
   }
 
-  const refresh = () => { void next.reload(); void active.reload(); void history.reload(); void routines.reload(); };
+  const refresh = () => { void next.reload(); void active.reload(); void history.reload(); void routines.reload(); void cardio.reload(); };
 
   const minutes = (w: HistoryItem) => {
     if (!w.finishedAt || !w.startedAt) return null;
@@ -58,6 +59,7 @@ export default function Train() {
       <Card>
         <CardHeader icon="barbell" color={section.train} title={plan.dayName} subtitle={`Next up · ${plan.program.name}`}
           right={<Pill text={`Ready ${plan.readiness.score}`} color={bandColor(plan.readiness.band)} />} />
+        <Button title="Change program or build your own" icon="swap-horizontal" variant="ghost" style={{ height: 34 }} onPress={() => router.push("/programs")} />
         <View style={{ marginTop: 4 }}>
           {plan.exercises.map((e, i) => (
             <View key={e.exerciseId} style={{ gap: 2, paddingVertical: 10, borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: colors.border }}>
@@ -94,6 +96,12 @@ export default function Train() {
             action={{ title: "Create a workout", icon: "add", onPress: () => router.push("/routine/new") }} />
         </Card>
       )}
+
+      <Card onPress={() => router.push("/cardio")} accessibilityLabel="Cardio and sports">
+        <CardHeader icon="heart" color={colors.accent} title="Cardio & sports"
+          subtitle={cardio.data?.sessions.length ? `${cardio.data.minutes} min this week · about ${cardio.data.kcal.toLocaleString()} kcal` : "Walks, runs, cricket, badminton, yoga…"}
+          right={<Ionicons name="add-circle" size={26} color={colors.accent} />} />
+      </Card>
 
       <Card onPress={() => router.push("/exercises")} accessibilityLabel="Open the exercise library">
         <CardHeader icon="library" color={section.train} title="Exercise library" subtitle="95 exercises, animations and how-to tips"

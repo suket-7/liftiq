@@ -2,7 +2,8 @@ import { Router, type Request } from "express";
 import type { Types } from "mongoose";
 import { z } from "zod";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { Food, FoodLog, Measurement, NUTRIENT_KEYS, Recipe, RecoveryLog, SavedMeal, StepLog, User, WaterLog, WeightLog, Workout, type Nutrients, type UserDoc } from "../models";
+import { ACTIVITIES, ACTIVITY_BY_ID, cardioKcal } from "../data/activities";
+import { CardioLog, Food, FoodLog, Measurement, NUTRIENT_KEYS, Recipe, RecoveryLog, SavedMeal, StepLog, User, WaterLog, WeightLog, Workout, type Nutrients, type UserDoc } from "../models";
 import { addDays, dateParam } from "../services/dates";
 import { scaleNutrients, sumNutrients } from "../services/nutrition";
 import { targetsFor } from "../services/snapshot";
@@ -41,6 +42,13 @@ r.post("/water/add", async (req, res) => {
     log = await WaterLog.findOneAndUpdate({ _id: log._id }, { ml: Math.min(15000, Math.max(0, log.ml)) }, { returnDocument: "after" }).lean();
   }
   res.json({ date: body.date, ml: log?.ml ?? 0, goal: waterGoalFor(me(req)) });
+});
+
+/** Sets a day's total (safe to repeat, so the app uses it to sync water logged offline). */
+r.put("/water", async (req, res) => {
+  const body = parse(z.object({ date: dateSchema, ml: z.number().int().min(0).max(15000) }), req.body);
+  await WaterLog.updateOne({ user: me(req)._id, date: body.date }, { ml: body.ml }, { upsert: true });
+  res.json({ date: body.date, ml: body.ml, goal: waterGoalFor(me(req)) });
 });
 
 r.put("/water/goal", async (req, res) => {
@@ -199,6 +207,39 @@ r.delete("/recipes/:id", async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Cardio and sports ----------
+
+r.get("/activities", (_req, res) => res.json({ activities: ACTIVITIES }));
+
+/** Sessions for one day, or the last N days with ?days=. */
+r.get("/cardio", async (req, res) => {
+  const date = dateParam(req.query.date);
+  const days = Math.min(90, Math.max(1, Number(req.query.days) || 1));
+  const list = await CardioLog.find({ user: me(req)._id, date: { $gt: addDays(date, -days), $lte: date } }).sort({ date: -1, createdAt: -1 }).lean();
+  res.json({ sessions: list, minutes: list.reduce((n, c) => n + c.minutes, 0), kcal: list.reduce((n, c) => n + c.kcal, 0) });
+});
+
+r.post("/cardio", async (req, res) => {
+  const body = parse(z.object({
+    date: dateSchema,
+    activity: z.string().refine((a) => ACTIVITY_BY_ID.has(a), "unknown activity"),
+    minutes: z.number().int().min(1).max(600),
+    intensity: z.enum(["easy", "moderate", "hard"]),
+    distanceKm: z.number().positive().max(300).optional(),
+    notes: z.string().trim().max(200).optional(),
+  }), req.body);
+  const latest = await WeightLog.findOne({ user: me(req)._id }).sort({ date: -1 }).lean();
+  const kg = latest?.kg ?? me(req).profile?.weightKg ?? 70;
+  const session = await CardioLog.create({ ...body, user: me(req)._id, kcal: cardioKcal(body.activity, body.intensity, body.minutes, kg) });
+  res.status(201).json({ session: session.toObject() });
+});
+
+r.delete("/cardio/:id", async (req, res) => {
+  const out = await CardioLog.deleteOne({ _id: req.params.id, user: me(req)._id });
+  if (!out.deletedCount) throw new HttpError(404, "Session not found");
+  res.json({ ok: true });
+});
+
 // ---------- Body measurements ----------
 
 const cm = z.number().min(10).max(250).nullable().optional();
@@ -257,7 +298,7 @@ r.get("/progress/summary", async (req, res) => {
   const thisWeek = weekStart(date);
   const lastWeek = addDays(thisWeek, -7);
 
-  const [foodDays, checkinDays, workouts, waterLogs, weighIns, recipeCount, stepLogs, sleepLogs, foodByDay, { targets }] = await Promise.all([
+  const [foodDays, checkinDays, workouts, waterLogs, weighIns, recipeCount, stepLogs, sleepLogs, foodByDay, { targets }, cardio] = await Promise.all([
     FoodLog.distinct("date", { ...mine, date: { $gte: since } }),
     RecoveryLog.distinct("date", { ...mine, date: { $gte: since } }),
     Workout.find({ ...mine, finishedAt: { $ne: null } }, { date: 1, "exercises.sets": 1 }).lean(),
@@ -271,6 +312,7 @@ r.get("/progress/summary", async (req, res) => {
       { $group: { _id: "$date", kcal: { $sum: "$nutrients.kcal" }, protein: { $sum: "$nutrients.protein" } } },
     ]),
     targetsFor(user, date),
+    CardioLog.find({ ...mine, date: { $gte: lastWeek } }, { date: 1, minutes: 1, kcal: 1 }).lean(),
   ]);
 
   const foodSet = new Set(foodDays as string[]);
@@ -310,6 +352,7 @@ r.get("/progress/summary", async (req, res) => {
       avgSteps: avg(steps.map((s) => s.steps)) != null ? Math.round(avg(steps.map((s) => s.steps))!) : null,
       avgSleep: avg(sleep.map((s) => s.sleepHours!)) != null ? Math.round(avg(sleep.map((s) => s.sleepHours!))! * 10) / 10 : null,
       waterDays: waterLogs.filter((w) => inWeek(w.date) && w.ml >= waterGoal).length,
+      cardioMinutes: cardio.filter((c) => inWeek(c.date)).reduce((n, c) => n + c.minutes, 0),
     };
   }
 

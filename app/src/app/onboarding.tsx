@@ -4,24 +4,25 @@ import { useMemo, useState } from "react";
 import { Pressable } from "react-native";
 import { Button, Card, CardHeader, Chips, Input, Loading, Screen, T } from "@/components/ui";
 import { api, type Profile, type User } from "@/lib/api";
+import { useApi } from "@/lib/useApi";
+import type { ProgramInfo } from "./programs";
 import { useAuth } from "@/lib/auth";
 import { localDate } from "@/lib/date";
 import { HEALTH_NOTICE } from "@/lib/legal";
 import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 
-const PROGRAMS = [
-  { id: "beginner_ab", label: "Beginner A/B · 3 days", days: 3, level: "beginner" },
-  { id: "full_body_3", label: "Full Body · 3 days", days: 3, level: "intermediate" },
-  { id: "upper_lower_4", label: "Upper/Lower · 4 days", days: 4, level: "intermediate" },
-  { id: "ppl_6", label: "Push/Pull/Legs · 6 days", days: 6, level: "advanced" },
-];
+type Equip = ProgramInfo["equipment"];
+const LEVELS = ["beginner", "intermediate", "advanced"];
 
-function recommendProgram(experience?: string, days?: number) {
-  if (experience === "beginner") return "beginner_ab";
-  if ((days ?? 3) >= 6 && experience === "advanced") return "ppl_6";
-  if ((days ?? 3) >= 4) return "upper_lower_4";
-  return "full_body_3";
+/** The program that best fits: right equipment, days closest to what they can train, level not above theirs. */
+function recommendProgram(programs: ProgramInfo[], equipment: Equip, experience?: string, days?: number) {
+  const level = LEVELS.indexOf(experience ?? "beginner");
+  const fit = programs.filter((p) => p.equipment === equipment);
+  const pool = fit.length ? fit : programs;
+  const score = (p: ProgramInfo) => Math.abs(p.daysPerWeek - (days ?? 3)) * 2 + (LEVELS.indexOf(p.level) > level ? 3 : 0) + Math.abs(LEVELS.indexOf(p.level) - level) * 0.5
+    + (p.focus === "Glutes & legs" || p.focus === "Body-part split" || p.focus === "Sports & athletic" ? 1 : 0);
+  return [...pool].sort((a, b) => score(a) - score(b))[0]?.id;
 }
 
 /** Waits for the account to load, so an existing profile fills the form instead of the defaults. */
@@ -45,7 +46,10 @@ function OnboardingForm({ user }: { user: User }) {
   const [accepted, setAccepted] = useState(false);
 
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const programId = form.programId ?? recommendProgram(form.experience, form.trainingDaysPerWeek);
+  const programs = useApi<{ programs: ProgramInfo[] }>("/programs").data?.programs ?? [];
+  const [equipment, setEquipment] = useState<Equip>(() => "gym");
+  const chosen = programs.find((pr) => pr.id === form.programId);
+  const programId = form.programId ?? (programs.length ? recommendProgram(programs, equipment, form.experience, form.trainingDaysPerWeek) : p.programId) ?? "beginner_ab";
   const valid = useMemo(() => form.sex && +birthYear > 1930 && +height > 100 && +weight > 30, [form.sex, birthYear, height, weight]);
 
   async function save() {
@@ -107,8 +111,13 @@ function OnboardingForm({ user }: { user: User }) {
         />
         <T variant="label">Days per week you can train</T>
         <Chips options={[2, 3, 4, 5, 6].map((d) => ({ label: String(d), value: d }))} value={form.trainingDaysPerWeek} onChange={(v) => setForm((f) => ({ ...f, trainingDaysPerWeek: v, programId: undefined }))} />
-        <T variant="label">Program (recommended one is selected)</T>
-        <Chips options={PROGRAMS.map((pr) => ({ label: pr.label, value: pr.id }))} value={programId} onChange={(v) => set("programId", v)} />
+        <T variant="label">Where do you train?</T>
+        <Chips options={[{ label: "Gym", value: "gym" }, { label: "Home, dumbbells", value: "dumbbells" }, { label: "Home, no equipment", value: "bodyweight" }]}
+          value={chosen?.equipment ?? equipment} onChange={(v) => { setEquipment(v as Equip); setForm((f) => ({ ...f, programId: undefined })); }} />
+        <T variant="label">Program (the best fit is selected)</T>
+        <Chips options={programs.filter((pr) => pr.equipment === (chosen?.equipment ?? equipment)).map((pr) => ({ label: `${pr.name} · ${pr.daysPerWeek} days`, value: pr.id }))}
+          value={programId} onChange={(v) => set("programId", v)} />
+        {programs.find((pr) => pr.id === programId) ? <T variant="small">{programs.find((pr) => pr.id === programId)!.description}</T> : null}
       </Card>
 
       {needsNotice ? (

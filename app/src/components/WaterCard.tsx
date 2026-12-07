@@ -2,10 +2,11 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Card, CardHeader, IconButton, Row } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { haptic } from "@/lib/haptics";
 import { colors } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { send } from "@/lib/outbox";
 
 const GLASS = 250;
 const WATER = "#38BDF8";
@@ -40,6 +41,11 @@ export function WaterCard({ date, ml: initialMl, goal: initialGoal, onChange }: 
       setMl(r.ml, r.goal);
       onChange?.(r.ml);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 0) {
+        // No connection: keep the new total and send it later.
+        await send({ method: "PUT", path: "/water", body: { date, ml: next }, key: `water:${date}` }).catch(() => {});
+        return;
+      }
       setMl(before);
       toast((e as Error).message, "error");
     }

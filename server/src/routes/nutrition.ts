@@ -3,7 +3,7 @@ import type { QueryFilter } from "mongoose";
 import { z } from "zod";
 import { config } from "../config";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { Food, FoodLog, NUTRIENT_KEYS, PhotoScan, type Nutrients } from "../models";
+import { Food, FoodLog, FoodReport, NUTRIENT_KEYS, PhotoScan, type Nutrients } from "../models";
 import { dateParam } from "../services/dates";
 import { scaleNutrients, sumNutrients } from "../services/nutrition";
 import { analyzePhoto, photoEnabled, providerLabel, sharesForTraining } from "../services/photo";
@@ -118,6 +118,18 @@ r.get("/foods/barcode/:code", async (req, res) => {
   }
 });
 
+/** Flags a problem with a food for review (e.g. wrong calories). Limited to 20 reports a day. */
+r.post("/foods/:id/report", async (req, res) => {
+  const body = parse(z.object({ reason: z.enum(["wrong_values", "wrong_name", "duplicate", "other"]), note: z.string().trim().max(300).optional() }), req.body);
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new HttpError(400, "Invalid id");
+  const food = await Food.findOne({ _id: req.params.id, ...accessible(req) }).lean();
+  if (!food) throw new HttpError(404, "Food not found");
+  const today = await FoodReport.countDocuments({ user: me(req)._id, createdAt: { $gte: new Date(Date.now() - 86_400_000) } });
+  if (today >= 20) throw new HttpError(429, "Thanks for all the reports today. Please send more tomorrow.");
+  await FoodReport.create({ user: me(req)._id, food: food._id, foodName: food.name, reason: body.reason, note: body.note });
+  res.status(201).json({ ok: true });
+});
+
 r.get("/foods/:id", async (req, res) => {
   if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new HttpError(400, "Invalid id");
   const food = await Food.findOne({ _id: req.params.id, ...accessible(req) }).lean();
@@ -163,7 +175,13 @@ r.post("/nutrition/log", async (req, res) => {
     foodId: z.string().regex(/^[a-f0-9]{24}$/),
     servingLabel: z.string().max(80),
     quantity: z.number().positive().max(5000),
+    clientId: z.string().min(8).max(64).optional(),
   }), req.body);
+  // A retried offline upload: return what was already saved.
+  if (body.clientId) {
+    const existing = await FoodLog.findOne({ user: me(req)._id, clientId: body.clientId }).lean();
+    if (existing) return res.status(201).json({ entry: existing, duplicate: true });
+  }
   const food = await Food.findOne({ _id: body.foodId, ...accessible(req) }).lean();
   if (!food) throw new HttpError(404, "Food not found");
   const serving = food.servings.find((s) => s.label === body.servingLabel) ?? { label: "grams", grams: 1 };
@@ -172,7 +190,7 @@ r.post("/nutrition/log", async (req, res) => {
     user: me(req)._id, date: body.date, meal: body.meal, food: food._id,
     foodName: food.brand ? `${food.name} (${food.brand})` : food.name,
     grams, servingLabel: serving.label, quantity: body.quantity,
-    nutrients: scaleNutrients(food.per100g as Nutrients, grams),
+    nutrients: scaleNutrients(food.per100g as Nutrients, grams), clientId: body.clientId,
   });
   res.status(201).json({ entry: entry.toObject() });
 });
@@ -338,12 +356,17 @@ r.post("/nutrition/quick", async (req, res) => {
     protein: z.number().min(0).max(500).default(0),
     carbs: z.number().min(0).max(1000).default(0),
     fat: z.number().min(0).max(500).default(0),
+    clientId: z.string().min(8).max(64).optional(),
   }), req.body);
+  if (body.clientId) {
+    const existing = await FoodLog.findOne({ user: me(req)._id, clientId: body.clientId }).lean();
+    if (existing) return res.status(201).json({ entry: existing, duplicate: true });
+  }
   const nutrients = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, 0])) as Nutrients;
   Object.assign(nutrients, { kcal: body.kcal, protein: body.protein, carbs: body.carbs, fat: body.fat });
   const entry = await FoodLog.create({
     user: me(req)._id, date: body.date, meal: body.meal,
-    foodName: body.name || "Quick add", grams: 0, servingLabel: "quick add", quantity: 1, nutrients,
+    foodName: body.name || "Quick add", grams: 0, servingLabel: "quick add", quantity: 1, nutrients, clientId: body.clientId,
   });
   res.status(201).json({ entry: entry.toObject() });
 });

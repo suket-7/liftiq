@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { send } from "@/lib/outbox";
 
 const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const toTime = (min: number) => { const m = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
@@ -47,8 +48,8 @@ export default function CheckIn() {
   async function save() {
     setSaving(true);
     try {
-      await api("PUT", "/recovery", { date, bedtime, wakeTime, sleepHours: Math.round(hours * 100) / 100, ...r });
-      toast("Check-in saved. Readiness updated");
+      const res = await send({ method: "PUT", path: "/recovery", body: { date, bedtime, wakeTime, sleepHours: Math.round(hours * 100) / 100, ...r }, key: `recovery:${date}` });
+      toast(res.queued ? "Saved on this phone. It will sync when you're back online" : "Check-in saved. Readiness updated", res.queued ? "info" : "success");
       router.back();
     } catch (e) {
       Alert.alert("Couldn't save", (e as Error).message);

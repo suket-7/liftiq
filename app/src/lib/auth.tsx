@@ -1,4 +1,6 @@
 import { secureStorage } from "./secureStorage";
+import { clearOutbox } from "./outbox";
+import { clearApiCache } from "./useApi";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError, markAuthLoaded, setAuthToken, setUnauthorizedHandler, type User } from "./api";
 import { clearDrafts } from "./workoutDraft";
@@ -41,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthToken(null);
     setUser(null);
     await secureStorage.remove(TOKEN_KEY);
+    await Promise.all([clearOutbox(), clearApiCache()]);
   }, []);
 
   const [attempt, setAttempt] = useState(0); // bumped by retryStart

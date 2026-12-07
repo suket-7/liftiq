@@ -4,8 +4,8 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { PROGRAM_BY_ID } from "../data/programs";
-import { auth, dateSchema, HttpError, me, parse, signToken } from "../http";
-import { CoachMessage, CoachUse, ExerciseNote, Food, FoodLog, Measurement, PhotoScan, Recipe, RecoveryLog, Routine, SavedMeal, StepLog, User, WaterLog, WeightLog, Workout, type UserDoc } from "../models";
+import { auth, dateSchema, HttpError, isAdmin, me, parse, signToken } from "../http";
+import { CardioLog, CoachMessage, CoachUse, ExerciseNote, Food, FoodLog, FoodReport, Measurement, PhotoScan, Recipe, RecoveryLog, Routine, SavedMeal, StepLog, User, WaterLog, WeightLog, Workout, type UserDoc } from "../models";
 import { dateParam } from "../services/dates";
 import { config } from "../config";
 import { emailConfigured, sendEmail } from "../services/email";
@@ -18,6 +18,7 @@ const publicUser = (u: UserDoc) => ({
   disclaimerAccepted: Boolean(u.disclaimerAcceptedAt), aiConsent: Boolean(u.aiConsentAt), photoConsent: Boolean(u.photoConsentAt),
   favoriteExercises: u.favoriteExercises ?? [],
   tourSeen: Boolean(u.tourSeenAt),
+  isAdmin: isAdmin(u),
 });
 
 // Slow down password guessing and email spam. Counted per IP address.
@@ -188,7 +189,7 @@ r.delete("/me", auth, async (req, res) => {
     FoodLog.deleteMany(mine), Workout.deleteMany(mine), WeightLog.deleteMany(mine),
     StepLog.deleteMany(mine), RecoveryLog.deleteMany(mine), CoachMessage.deleteMany(mine), CoachUse.deleteMany(mine), PhotoScan.deleteMany(mine),
     Routine.deleteMany(mine), WaterLog.deleteMany(mine), SavedMeal.deleteMany(mine), Recipe.deleteMany(mine),
-    ExerciseNote.deleteMany(mine), Measurement.deleteMany(mine),
+    ExerciseNote.deleteMany(mine), Measurement.deleteMany(mine), CardioLog.deleteMany(mine), FoodReport.deleteMany(mine),
   ]);
   // Private foods are deleted. Barcode products stay for other users, with no link back to this account.
   // Order matters: unlinking first would hide private foods from the delete.

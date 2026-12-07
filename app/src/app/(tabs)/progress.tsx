@@ -9,9 +9,11 @@ import { localDate, shortDay, shiftDate, weekdayShort } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
 import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { send } from "@/lib/outbox";
 import { useApi } from "@/lib/useApi";
 import { StreaksCard, WeekCard, type Summary } from "@/components/WeekSummary";
 import { MeasurementsCard, PhotosCard, VolumeCard } from "@/components/ProgressExtras";
+import { SyncStatus } from "@/components/SyncStatus";
 import { remindersSupported } from "@/lib/reminders";
 
 interface WeightResponse { points: WeightPoint[]; weeklyRate: number | null; latest: WeightPoint | null; goal?: string }
@@ -77,9 +79,9 @@ export default function Progress() {
     const v = Number(kg.replace(",", "."));
     if (!(v > 30 && v < 250)) return toast("Enter your weight in kg, e.g. 72.5", "error");
     try {
-      await api("PUT", "/weight", { date, kg: v });
+      const r = await send({ method: "PUT", path: "/weight", body: { date, kg: v }, key: `weight:${date}` });
       setKg("");
-      toast(`Weight saved: ${v} kg`);
+      toast(r.queued ? "Saved on this phone. It will sync when you're back online" : `Weight saved: ${v} kg`, r.queued ? "info" : "success");
       void weight.reload();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -90,9 +92,9 @@ export default function Progress() {
     const v = parseInt(stepInput, 10);
     if (!(v >= 0)) return toast("Enter a number of steps", "error");
     try {
-      await api("PUT", "/steps", { days: [{ date, steps: v }], source: "manual" });
+      const r = await send({ method: "PUT", path: "/steps", body: { days: [{ date, steps: v }], source: "manual" }, key: `steps:${date}` });
       setStepInput("");
-      toast(`${v.toLocaleString()} steps saved`);
+      toast(r.queued ? "Saved on this phone. It will sync when you're back online" : `${v.toLocaleString()} steps saved`, r.queued ? "info" : "success");
       void steps.reload();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -113,6 +115,7 @@ export default function Progress() {
 
   return (
     <Screen refreshing={weight.loading} onRefresh={() => { void weight.reload(); void steps.reload(); void lifts.reload(); void summary.reload(); }}>
+      <SyncStatus stale={weight.stale} />
       {summary.data ? <WeekCard s={summary.data} /> : null}
       {summary.data ? <StreaksCard s={summary.data} /> : null}
 
@@ -200,6 +203,7 @@ export default function Progress() {
         <CardHeader icon="help-buoy" color={colors.accent} title="Help & legal" />
         <View style={{ marginTop: 4 }}>
           <ListRow first icon="compass-outline" label="Take the app tour again" onPress={() => router.push("/tour?replay=1")} />
+          {user?.isAdmin ? <ListRow icon="shield-checkmark-outline" label="Food review" detail="Check foods and reports" onPress={() => router.push("/admin/foods")} /> : null}
           {SUPPORT_EMAIL ? <ListRow icon="mail-outline" label="Contact support" detail={SUPPORT_EMAIL} onPress={() => openUrl(`mailto:${SUPPORT_EMAIL}`)} /> : null}
           {PRIVACY_URL ? <ListRow icon="shield-checkmark-outline" label="Privacy policy" onPress={() => openUrl(PRIVACY_URL)} /> : null}
           {TERMS_URL ? <ListRow icon="document-text-outline" label="Terms of use" onPress={() => openUrl(TERMS_URL)} /> : null}

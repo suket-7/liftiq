@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { localDate, prettyDate, shortDay } from "@/lib/date";
 import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { send } from "@/lib/outbox";
 import { useApi } from "@/lib/useApi";
 
 type Key = (typeof MEASURES)[number]["key"];
@@ -30,8 +31,8 @@ export default function Measurements() {
     if (!Object.keys(values).length) return toast("Enter at least one measurement", "error");
     setSaving(true);
     try {
-      await api("PUT", "/measurements", { date: localDate(), ...values });
-      toast("Measurements saved");
+      const r = await send({ method: "PUT", path: "/measurements", body: { date: localDate(), ...values } });
+      toast(r.queued ? "Saved on this phone. It will sync when you're back online" : "Measurements saved", r.queued ? "info" : "success");
       setForm({});
       void reload();
     } catch (e) {

@@ -34,6 +34,8 @@ export const config = {
   supportEmail: process.env.SUPPORT_EMAIL?.trim() || "",
   /** Who runs LiftIQ, as named in the privacy policy and terms: your name, or your company's. */
   operatorName: process.env.OPERATOR_NAME?.trim() || "",
+  /** Emails allowed to review foods (comma-separated). Kept on the server, so it can't be changed from the app. */
+  adminEmails: (process.env.ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
 };
 
 // Refuse to start a production server with settings that would make it insecure or lose data.
