@@ -30,6 +30,10 @@ export const config = {
   smtpPort: Number(process.env.SMTP_PORT ?? 465),
   smtpUser: process.env.SMTP_USER?.trim() || "",
   smtpPass: process.env.SMTP_PASS?.replace(/\s/g, "") || "", // Gmail shows app passwords with spaces
+  /** Shown on the privacy policy and terms pages (/privacy, /terms) as the contact and grievance address. */
+  supportEmail: process.env.SUPPORT_EMAIL?.trim() || "",
+  /** Who runs LiftIQ, as named in the privacy policy and terms: your name, or your company's. */
+  operatorName: process.env.OPERATOR_NAME?.trim() || "",
 };
 
 // Refuse to start a production server with settings that would make it insecure or lose data.
@@ -39,6 +43,8 @@ if (isProd) {
   if (secret.length < 32 || secret.startsWith("change-me")) problems.push("JWT_SECRET must be set to a random string of at least 32 characters");
   if (!config.mongoUri) problems.push("MONGODB_URI must be set (the built-in local database is for development only)");
   if (!config.resendKey && !(config.smtpUser && config.smtpPass)) problems.push("RESEND_API_KEY or SMTP_USER/SMTP_PASS must be set so password-reset emails can be sent");
+  if (!config.supportEmail) problems.push("SUPPORT_EMAIL must be set: the privacy policy and terms pages list it as the contact address");
+  if (!config.operatorName) problems.push("OPERATOR_NAME must be set: the privacy policy and terms pages name who runs LiftIQ");
   if (config.coachProvider === "anthropic" && !config.anthropicKey) problems.push("ANTHROPIC_API_KEY must be set when COACH_PROVIDER=anthropic");
   if (problems.length) {
     console.error(`[config] Not starting in production:\n - ${problems.join("\n - ")}`);

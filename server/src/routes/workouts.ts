@@ -95,7 +95,11 @@ r.put("/workouts/:id", async (req, res) => {
   let prs: Array<{ exerciseId: string; name: string; e1rm: number; previous: number }> = [];
   if (body.finish) {
     const ids = body.exercises.map((e) => e.exerciseId);
-    const previous = await Workout.find({ user: me(req)._id, _id: { $ne: w._id }, "exercises.exerciseId": { $in: ids } }).lean();
+    // Only the matching exercises of past workouts, not whole documents.
+    const previous = await Workout.aggregate<{ exercises: Array<{ exerciseId: string; sets: SetLike[] }> }>([
+      { $match: { user: me(req)._id, _id: { $ne: w._id }, "exercises.exerciseId": { $in: ids } } },
+      { $project: { _id: 0, exercises: { $filter: { input: "$exercises", cond: { $in: ["$$this.exerciseId", ids] } } } } },
+    ]);
     prs = body.exercises.flatMap((e) => {
       const now = bestE1rm(e.sets);
       const before = Math.max(0, ...previous.flatMap((p) => p.exercises.filter((x) => x.exerciseId === e.exerciseId).map((x) => bestE1rm(x.sets as SetLike[]))));
@@ -115,7 +119,8 @@ r.delete("/workouts/:id", async (req, res) => {
 r.get("/stats/exercise/:exerciseId", async (req, res) => {
   const id = req.params.exerciseId;
   if (!EXERCISE_BY_ID.has(id)) throw new HttpError(404, "Unknown exercise");
-  const list = await Workout.find({ user: me(req)._id, finishedAt: { $ne: null }, "exercises.exerciseId": id }).sort({ date: 1 }).lean();
+  // "exercises.$" returns only the matching exercise of each workout.
+  const list = await Workout.find({ user: me(req)._id, finishedAt: { $ne: null }, "exercises.exerciseId": id }, { date: 1, "exercises.$": 1 }).sort({ date: 1 }).lean();
   const points = list.map((w) => {
     const sets = workingSets(w.exercises.find((e) => e.exerciseId === id)!.sets as SetLike[]);
     const best = sets.reduce((b, s) => (e1rm(s.weight ?? 0, s.reps ?? 0, s.rir) > e1rm(b.weight ?? 0, b.reps ?? 0, b.rir) ? s : b), sets[0] ?? {});
@@ -126,7 +131,7 @@ r.get("/stats/exercise/:exerciseId", async (req, res) => {
 
 /** Exercises the user has logged, with current best e1RM. */
 r.get("/stats/lifts", async (req, res) => {
-  const list = await Workout.find({ user: me(req)._id, finishedAt: { $ne: null } }).lean();
+  const list = await Workout.find({ user: me(req)._id, finishedAt: { $ne: null } }, { "exercises.exerciseId": 1, "exercises.sets": 1 }).lean();
   const best = new Map<string, { e1rm: number; sessions: number }>();
   for (const w of list) for (const e of w.exercises) {
     const b = bestE1rm(e.sets as SetLike[]);

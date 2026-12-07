@@ -83,6 +83,9 @@ const FoodSchema = new Schema(
   { timestamps: true },
 );
 FoodSchema.index({ name: "text", aliases: "text" });
+// One shared Open Food Facts entry per barcode, even when two people scan a new product at once.
+// (Foods users type in from a label may share a barcode: each user can have their own.)
+FoodSchema.index({ barcode: 1 }, { unique: true, partialFilterExpression: { source: "openfoodfacts" }, name: "barcode_openfoodfacts_unique" });
 export const Food = mongoose.model("Food", FoodSchema);
 
 // ---------- Food log ----------

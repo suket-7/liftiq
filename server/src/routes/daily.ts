@@ -21,7 +21,7 @@ r.put("/recovery", async (req, res) => {
     bedtime: time, wakeTime: time, soreness: rating, energy: rating, stress: rating, motivation: rating,
   }), req.body);
   const { date, ...fields } = body;
-  const log = await RecoveryLog.findOneAndUpdate({ user: me(req)._id, date }, fields, { upsert: true, new: true }).lean();
+  const log = await RecoveryLog.findOneAndUpdate({ user: me(req)._id, date }, fields, { upsert: true, returnDocument: "after" }).lean();
   res.json({ log });
 });
 
@@ -116,7 +116,9 @@ r.post("/coach/messages", async (req, res) => {
   } catch (e) {
     console.error("[coach] provider error:", e);
     if (use) await CoachUse.deleteOne({ _id: use._id }); // failed replies don't count toward the daily limit
-    content = "The coach is unavailable right now. Please try again in a minute.";
+    // Not saved: an error notice in the history would be sent back to the AI as if the coach had said it.
+    const notice = { _id: `error-${Date.now()}`, role: "assistant", content: "The coach is unavailable right now. Please try again in a minute." };
+    return res.json({ reply: notice, provider: coach.name });
   }
   const reply = await CoachMessage.create({ user: user._id, role: "assistant", content });
   res.json({ reply: reply.toObject(), provider: coach.name });

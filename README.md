@@ -79,11 +79,19 @@ Restart the server after changing `.env`. The key stays on the server and never 
 | `NODE_ENV` | `production` |
 | `MONGODB_URI` | MongoDB Atlas connection string |
 | `JWT_SECRET` | random string, 32+ characters |
-| `RESEND_API_KEY`, `EMAIL_FROM` | for verification and password-reset emails ([resend.com](https://resend.com)) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | for verification and password-reset emails ([resend.com](https://resend.com)), or instead: |
+| `SMTP_USER`, `SMTP_PASS` | a Gmail address and its [app password](https://myaccount.google.com/apppasswords) |
+| `SUPPORT_EMAIL` | contact address shown on the privacy policy and terms |
+| `OPERATOR_NAME` | who runs LiftIQ (your name or company), named in the privacy policy and terms |
 
-In production the server refuses to start if any of these are missing.
+In production the server refuses to start if any of these are missing. Set the host's health check path to `/health`
+(it reports an error when the database is unreachable).
 
-**App.** In `app/eas.json`, replace the `REPLACE-WITH-...` values with your server URL, privacy policy URL, terms URL and support email. Then build and submit:
+The server also serves the privacy policy at `/privacy` and the terms at `/terms` (`server/src/services/legal.ts`).
+They describe what the server actually does and adjust to the coach and photo settings. Have them reviewed before launch.
+
+**App.** In `app/eas.json`, replace the `REPLACE-WITH-...` values with your server URL (ending in `/api`),
+`https://<your-server>/privacy`, `https://<your-server>/terms` and your support email. Then build and submit:
 
 ```sh
 cd app

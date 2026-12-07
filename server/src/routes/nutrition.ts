@@ -1,4 +1,4 @@
-import { Router, type Request } from "express";
+import express, { Router, type Request } from "express";
 import type { QueryFilter } from "mongoose";
 import { z } from "zod";
 import { config } from "../config";
@@ -88,7 +88,7 @@ r.get("/foods/barcode/:code", async (req, res) => {
   let product: { product_name?: string; brands?: string; nutriments?: Record<string, number>; serving_quantity?: number; serving_size?: string } | undefined;
   try {
     const resp = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,nutriments,serving_quantity,serving_size`, {
-      headers: { "User-Agent": "LiftIQ/0.1 (fitness app prototype)" },
+      headers: { "User-Agent": "LiftIQ/1.0 (fitness app)" },
       signal: AbortSignal.timeout(8000),
     });
     if (resp.ok) {
@@ -103,11 +103,19 @@ r.get("/foods/barcode/:code", async (req, res) => {
   }
   const servings = [{ label: "grams", grams: 1 }];
   if (product.serving_quantity && product.serving_quantity > 0) servings.unshift({ label: `1 serving${product.serving_size ? ` (${product.serving_size})` : ""}`, grams: Number(product.serving_quantity) });
-  const food = await Food.create({
-    name: product.product_name, brand: product.brands?.split(",")[0]?.trim(), barcode: code, category: "Packaged",
-    per100g: fromOpenFoodFacts(product.nutriments), servings, source: "openfoodfacts",
-  });
-  res.json({ food: food.toObject() });
+  try {
+    const food = await Food.create({
+      name: product.product_name, brand: product.brands?.split(",")[0]?.trim(), barcode: code, category: "Packaged",
+      per100g: fromOpenFoodFacts(product.nutriments), servings, source: "openfoodfacts",
+    });
+    res.json({ food: food.toObject() });
+  } catch (e) {
+    // Someone else scanned the same new product a moment ago: use their entry.
+    if ((e as { code?: number }).code !== 11000) throw e;
+    const food = await Food.findOne({ barcode: code, source: "openfoodfacts" }).lean();
+    if (!food) throw e;
+    res.json({ food: publicFood(req, food) });
+  }
 });
 
 r.get("/foods/:id", async (req, res) => {
@@ -203,7 +211,8 @@ async function matchFood(req: Request, terms: string[]) {
   return null;
 }
 
-r.post("/foods/photo", async (req, res) => {
+// The large body limit applies only here, after auth has run (r.use(auth) above), so strangers can't send 8 MB requests.
+r.post("/foods/photo", express.json({ limit: "8mb" }), async (req, res) => {
   const body = parse(z.object({
     image: z.string().min(100).max(7_000_000), // base64; the app resizes photos to ~1024 px first
     mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),

@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { config } from "./config";
 import { User, type UserDoc } from "./models";
+import { isDateStr } from "./services/dates";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -60,4 +61,4 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   res.status(500).json({ error: "Something went wrong" });
 }
 
-export const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD");
+export const dateSchema = z.string().refine(isDateStr, "expected a real date as YYYY-MM-DD");

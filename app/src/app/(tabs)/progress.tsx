@@ -33,6 +33,11 @@ export default function Progress() {
       .then((r) => { setUser(r.user); Alert.alert("Done", "The AI coach will ask again before it reads your data."); })
       .catch((e: Error) => Alert.alert("Couldn't save", e.message));
   }
+  function revokePhoto() {
+    api<{ user: User }>("PUT", "/me/photo-consent", { consent: false })
+      .then((r) => { setUser(r.user); Alert.alert("Done", "Photo logging will ask again before it sends a photo."); })
+      .catch((e: Error) => Alert.alert("Couldn't save", e.message));
+  }
   const weight = useApi<WeightResponse>(`/weight?date=${date}&days=60`);
   const steps = useApi<{ days: { date: string; steps: number }[] }>(`/steps?date=${date}`);
   const lifts = useApi<{ lifts: Lift[] }>("/stats/lifts");
@@ -133,6 +138,9 @@ export default function Progress() {
         <Button title="Edit profile & plan" variant="secondary" onPress={() => router.push("/onboarding")} />
         {user?.aiConsent ? (
           <Button title="Stop sharing my data with the AI coach" variant="secondary" onPress={revokeAi} />
+        ) : null}
+        {user?.photoConsent ? (
+          <Button title="Stop sending food photos for recognition" variant="secondary" onPress={revokePhoto} />
         ) : null}
         <Button title="Log out" variant="danger" onPress={() => void logout().then(() => router.replace("/login"))} />
       </Card>

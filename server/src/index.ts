@@ -3,6 +3,7 @@ import cors from "cors";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
+import mongoose from "mongoose";
 import { config } from "./config";
 import { SEED_FOODS } from "./data/foods";
 import { connectDb } from "./db";
@@ -12,7 +13,9 @@ import authRoutes from "./routes/auth";
 import dailyRoutes from "./routes/daily";
 import nutritionRoutes from "./routes/nutrition";
 import workoutRoutes from "./routes/workouts";
+import { startCleanup } from "./services/cleanup";
 import { getCoach } from "./services/coach";
+import { privacyPage, termsPage } from "./services/legal";
 
 /** Insert any seed foods that aren't in the database yet (safe to run on every start). */
 async function seedFoods() {
@@ -44,19 +47,45 @@ async function main() {
     windowMs: 60_000, limit: 600, standardHeaders: "draft-8", legacyHeaders: false,
     message: { error: "Too many requests. Please wait a minute and try again." },
   }));
-  app.use("/api/foods/photo", express.json({ limit: "8mb" })); // photos (base64); everything else stays small
-  app.use(express.json({ limit: "1mb" }));
+  // Bodies stay small. Photo uploads (base64, up to 8 MB) are read by their own route, after the login check.
+  const smallJson = express.json({ limit: "1mb" });
+  app.use((req, res, next) => (req.path.replace(/\/+$/, "") === "/api/foods/photo" ? next() : smallJson(req, res, next)));
 
-  app.get("/health", (_req, res) => res.json({ ok: true, coach: getCoach().name }));
+  // Public pages the App Store and Play Store require.
+  app.get("/privacy", (_req, res) => res.type("html").send(privacyPage()));
+  app.get("/terms", (_req, res) => res.type("html").send(termsPage()));
+
+  // Used by the host to check the server is up. Fails when the database is unreachable, so the host notices.
+  app.get("/health", (_req, res) => {
+    const dbUp = mongoose.connection.readyState === 1;
+    res.status(dbUp ? 200 : 503).json({ ok: dbUp, db: dbUp ? "connected" : "disconnected", coach: getCoach().name });
+  });
   app.use("/api", authRoutes, nutritionRoutes, workoutRoutes, dailyRoutes);
   app.use((_req, res) => res.status(404).json({ error: "Not found" }));
   app.use(errorHandler);
 
-  app.listen(config.port, "0.0.0.0", () => {
+  startCleanup();
+
+  const server = app.listen(config.port, "0.0.0.0", () => {
     console.log(`[server] LiftIQ API on http://localhost:${config.port}`);
     for (const ip of lanAddresses()) console.log(`[server] On your Wi-Fi: http://${ip}:${config.port}`);
     console.log(`[server] AI coach: ${getCoach().name}`);
   });
+
+  // Hosts send SIGTERM before replacing the server on each deploy: finish requests in progress, then exit.
+  // (Without MONGODB_URI, db.ts handles these signals to stop the local database instead.)
+  if (config.mongoUri) {
+    let stopping = false;
+    const stop = (signal: string) => {
+      if (stopping) return;
+      stopping = true;
+      console.log(`[server] ${signal} received - finishing open requests, then stopping`);
+      setTimeout(() => process.exit(1), 10_000).unref(); // don't hang forever on a stuck request
+      server.close(() => void mongoose.disconnect().finally(() => process.exit(0)));
+    };
+    process.on("SIGTERM", () => stop("SIGTERM"));
+    process.on("SIGINT", () => stop("SIGINT"));
+  }
 }
 
 main().catch((e) => {

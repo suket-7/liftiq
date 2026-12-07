@@ -1,5 +1,10 @@
 /** Dates are "YYYY-MM-DD" strings in the user's local day, sent by the app. */
-export const isDateStr = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+/** A real calendar date in YYYY-MM-DD form (rejects e.g. 2026-02-30 and 2026-99-99). */
+export const isDateStr = (s: unknown): s is string => {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
 
 export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`);

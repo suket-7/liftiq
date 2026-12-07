@@ -96,7 +96,7 @@ r.post("/auth/verify", loginLimit, async (req, res) => {
     // Count the guess before checking it, so parallel guesses can't exceed the limit.
     const pending = await User.findOneAndUpdate(
       { _id: user._id, "verify.codeHash": { $exists: true }, "verify.expiresAt": { $gt: new Date() }, "verify.attempts": { $lt: MAX_ATTEMPTS } },
-      { $inc: { "verify.attempts": 1 } }, { new: true },
+      { $inc: { "verify.attempts": 1 } }, { returnDocument: "after" },
     ).lean<UserDoc>();
     if (!pending?.verify?.codeHash || !(await bcrypt.compare(body.code, pending.verify.codeHash))) throw invalid;
     await User.updateOne({ _id: user._id }, { $set: { emailVerifiedAt: new Date() }, $unset: { verify: 1 } });
@@ -124,15 +124,13 @@ r.post("/auth/forgot", emailLimit, async (req, res) => {
 
 r.post("/auth/reset", loginLimit, async (req, res) => {
   const body = parse(z.object({ email: z.email(), code: codeSchema, password }), req.body);
-  const user = await User.findOne({ email: body.email.toLowerCase() });
   const invalid = new HttpError(400, "That code is wrong or has expired. Request a new one.");
-  if (!user?.reset?.codeHash || !user.reset.expiresAt || user.reset.expiresAt < new Date()) throw invalid;
-  if ((user.reset.attempts ?? 0) >= MAX_ATTEMPTS) throw invalid;
-  if (!(await bcrypt.compare(body.code, user.reset.codeHash))) {
-    user.reset.attempts = (user.reset.attempts ?? 0) + 1;
-    await user.save();
-    throw invalid;
-  }
+  // Count the guess before checking it, so parallel guesses can't exceed the limit.
+  const user = await User.findOneAndUpdate(
+    { email: body.email.toLowerCase(), "reset.codeHash": { $exists: true }, "reset.expiresAt": { $gt: new Date() }, "reset.attempts": { $lt: MAX_ATTEMPTS } },
+    { $inc: { "reset.attempts": 1 } }, { returnDocument: "after" },
+  );
+  if (!user?.reset?.codeHash || !(await bcrypt.compare(body.code, user.reset.codeHash))) throw invalid;
   user.passwordHash = await bcrypt.hash(body.password, 10);
   user.tokenVersion = (user.tokenVersion ?? 0) + 1; // logs out every other device
   user.reset = undefined;
@@ -169,14 +167,14 @@ r.delete("/me", auth, async (req, res) => {
 /** Records consent before the coach sends the user's data to the AI provider. */
 r.put("/me/ai-consent", auth, async (req, res) => {
   const { consent } = parse(z.object({ consent: z.boolean() }), req.body);
-  const updated = await User.findByIdAndUpdate(me(req)._id, consent ? { aiConsentAt: new Date() } : { $unset: { aiConsentAt: 1 } }, { new: true }).lean<UserDoc>();
+  const updated = await User.findByIdAndUpdate(me(req)._id, consent ? { aiConsentAt: new Date() } : { $unset: { aiConsentAt: 1 } }, { returnDocument: "after" }).lean<UserDoc>();
   res.json({ user: publicUser(updated!) });
 });
 
 /** Records consent before food photos are sent to the photo-recognition provider. */
 r.put("/me/photo-consent", auth, async (req, res) => {
   const { consent } = parse(z.object({ consent: z.boolean() }), req.body);
-  const updated = await User.findByIdAndUpdate(me(req)._id, consent ? { photoConsentAt: new Date() } : { $unset: { photoConsentAt: 1 } }, { new: true }).lean<UserDoc>();
+  const updated = await User.findByIdAndUpdate(me(req)._id, consent ? { photoConsentAt: new Date() } : { $unset: { photoConsentAt: 1 } }, { returnDocument: "after" }).lean<UserDoc>();
   res.json({ user: publicUser(updated!) });
 });
 
@@ -204,7 +202,7 @@ r.put("/profile", auth, async (req, res) => {
   if (!user.disclaimerAcceptedAt && !acceptDisclaimer) throw new HttpError(400, "Please read and accept the health notice to continue");
   const merged = { ...(user.profile ?? {}), ...profile };
   const update = { profile: merged, onboarded: true, ...(user.disclaimerAcceptedAt ? {} : { disclaimerAcceptedAt: new Date() }) };
-  const updated = await User.findByIdAndUpdate(user._id, update, { new: true }).lean<UserDoc>();
+  const updated = await User.findByIdAndUpdate(user._id, update, { returnDocument: "after" }).lean<UserDoc>();
   await WeightLog.updateOne({ user: user._id, date }, { kg: profile.weightKg }, { upsert: true });
   res.json({ user: publicUser(updated!) });
 });
