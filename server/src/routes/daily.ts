@@ -22,7 +22,7 @@ r.put("/recovery", async (req, res) => {
     bedtime: time, wakeTime: time, soreness: rating, energy: rating, stress: rating, motivation: rating,
   }), req.body);
   const { date, ...fields } = body;
-  const log = await RecoveryLog.findOneAndUpdate({ user: me(req)._id, date }, fields, { upsert: true, returnDocument: "after" }).lean();
+  const log = await RecoveryLog.findOneAndUpdate({ user: me(req)._id, date }, { ...fields, ...(fields.sleepHours != null ? { sleepSource: "manual" } : {}) }, { upsert: true, returnDocument: "after" }).lean();
   res.json({ log });
 });
 

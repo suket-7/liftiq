@@ -11,6 +11,7 @@ import { remindersSupported } from "@/lib/reminders";
 import { api, type Insight, type Nutrients, type Plan, type Readiness, type Targets, type WeightPoint } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
+import { isHealthConnected, lastHealthSync, syncHealth } from "@/lib/health";
 import { bandColor, colors, section } from "@/lib/theme";
 import { useApi } from "@/lib/useApi";
 
@@ -50,9 +51,18 @@ export default function Today() {
   }, []);
   const dismissReminders = () => { setAskReminders(false); void AsyncStorage.setItem("liftiq_reminders_prompt", "1"); };
 
-  // Pull the latest step count from the phone each time Today opens (iPhone only).
+  // Pull the latest steps (and sleep and resting heart rate, if a health app is connected) when Today opens.
   useFocusEffect(useCallback(() => {
-    syncSteps().then((r) => { if (r.ok) void reload(); }).catch(() => {});
+    (async () => {
+      if (await isHealthConnected()) {
+        const last = await lastHealthSync();
+        if (last && Date.now() - last < 30 * 60_000) return; // at most every 30 minutes
+        if (await syncHealth(3)) void reload();
+      } else {
+        const r = await syncSteps();
+        if (r.ok) void reload();
+      }
+    })().catch(() => {});
   }, [reload]));
 
   if (!data) return <Loading error={error} onRetry={reload} />;

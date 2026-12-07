@@ -240,6 +240,43 @@ r.delete("/cardio/:id", async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Health Connect / Apple Health ----------
+
+/**
+ * Daily values read from the phone's health app. Never overwrites what the user entered themselves:
+ * steps typed in by hand and sleep from a check-in are kept.
+ */
+r.post("/health/import", async (req, res) => {
+  const body = parse(z.object({
+    source: z.enum(["health_connect", "apple_health"]),
+    days: z.array(z.object({
+      date: dateSchema,
+      steps: z.number().int().min(0).max(150000).optional(),
+      sleepHours: z.number().min(0).max(16).optional(),
+      restingHr: z.number().min(25).max(150).optional(),
+    })).min(1).max(31),
+  }), req.body);
+  const user = me(req)._id;
+  let steps = 0, sleep = 0, hr = 0;
+  for (const d of body.days) {
+    if (d.steps != null) {
+      const existing = await StepLog.findOne({ user, date: d.date }).lean();
+      if (!existing) { await StepLog.create({ user, date: d.date, steps: d.steps, source: body.source }); steps++; }
+      else if (existing.source !== "manual") { await StepLog.updateOne({ _id: existing._id }, { steps: d.steps, source: body.source }); steps++; }
+    }
+    if (d.sleepHours != null || d.restingHr != null) {
+      const log = await RecoveryLog.findOne({ user, date: d.date });
+      const set: Record<string, unknown> = {};
+      if (d.restingHr != null) { set.restingHr = Math.round(d.restingHr); hr++; }
+      if (d.sleepHours != null && d.sleepHours > 0 && !(log?.sleepHours && log.sleepSource !== "health")) {
+        set.sleepHours = Math.round(d.sleepHours * 100) / 100; set.sleepSource = "health"; sleep++;
+      }
+      if (Object.keys(set).length) await RecoveryLog.updateOne({ user, date: d.date }, { $set: set }, { upsert: true });
+    }
+  }
+  res.json({ ok: true, updated: { steps, sleep, restingHr: hr } });
+});
+
 // ---------- Body measurements ----------
 
 const cm = z.number().min(10).max(250).nullable().optional();

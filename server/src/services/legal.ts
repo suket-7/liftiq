@@ -71,6 +71,7 @@ export function privacyPage() {
   <li><strong>Profile:</strong> sex, birth year, height, weight, goal, activity level, training experience, diet type, training days and program, and step and sleep goals.</li>
   <li><strong>What you log:</strong> food entries and foods you add, workouts (exercises, sets, weights, reps, notes), workouts you save and exercises you mark as favourites, recipes and saved meals, water, body weight and measurements, exercise notes, cardio and sports sessions, daily steps, sleep, and morning check-ins (energy, soreness, stress, motivation).</li>
   <li><strong>Steps:</strong> on iPhone, with your permission, the app reads your step count from the phone's motion sensor. Elsewhere you type it in.</li>
+  <li><strong>Health Connect and Apple Health:</strong> only if you connect them, LiftIQ reads your daily steps, sleep and resting heart rate, to fill in your logs and improve your readiness score. It never writes to them, never reads other health data, and never shares or sells what it reads, or uses it for advertising. Disconnect any time in your phone's settings.</li>
   <li><strong>AI coach chats:</strong> the messages you send to the coach and its replies.</li>
   <li><strong>Camera and photos:</strong> used only when you scan a barcode or photograph a meal. Barcode scanning happens on your phone. Meal photos are covered below. Progress photos you take of yourself are stored only on your phone and are never uploaded to us.</li>
 </ul>

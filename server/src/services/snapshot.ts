@@ -40,12 +40,16 @@ export async function recentWorkouts(user: Uid, date: string, days = 28) {
 }
 
 export async function readinessFor(user: UserDoc, date: string, targets: Targets, workouts?: WorkoutLike[], totals?: Map<string, Nutrients>): Promise<Readiness> {
-  const [recovery, ws, yesterdayTotals] = await Promise.all([
+  const [recovery, ws, yesterdayTotals, hrDays] = await Promise.all([
     RecoveryLog.findOne({ user: user._id, date }).lean(),
     workouts ? Promise.resolve(workouts) : recentWorkouts(user._id, date),
     totals ? Promise.resolve(totals) : dailyTotals(user._id, addDays(date, -1), addDays(date, -1)),
+    RecoveryLog.find({ user: user._id, date: { $gte: addDays(date, -14), $lt: date }, restingHr: { $gt: 0 } }, { restingHr: 1 }).lean(),
   ]);
+  // Needs a few readings to be a fair "usual".
+  const hrBaseline = hrDays.length >= 4 ? hrDays.reduce((n, d) => n + (d.restingHr ?? 0), 0) / hrDays.length : null;
   return computeReadiness({
+    hrBaseline,
     date,
     recovery,
     workouts: ws as WorkoutLike[],

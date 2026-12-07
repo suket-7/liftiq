@@ -190,6 +190,7 @@ export default function Progress() {
         </Row>
         <View style={{ marginTop: 4 }}>
           <ListRow first icon="create-outline" label="Edit profile & plan" detail="Goal, diet, training days, program" onPress={() => router.push("/onboarding")} />
+          <ListRow icon="fitness-outline" label="Health apps" detail="Health Connect or Apple Health: steps, sleep, heart rate" onPress={() => router.push("/health")} />
           {remindersSupported ? <ListRow icon="notifications-outline" label="Reminders" detail="Check-in, meals, water, workouts, rest timer" onPress={() => router.push("/reminders")} /> : null}
           <ListRow icon="lock-closed-outline" label="Change password" onPress={() => router.push("/change-password")} />
           {user?.aiConsent ? <ListRow icon="chatbubbles-outline" label="Stop sharing my data with the AI coach" onPress={revokeAi} /> : null}

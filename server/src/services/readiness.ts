@@ -10,6 +10,7 @@ export interface RecoveryInput {
   energy?: number | null;
   stress?: number | null;
   motivation?: number | null;
+  restingHr?: number | null;
 }
 
 export interface Component { score: number; weight: number; detail: string; missing: boolean }
@@ -34,16 +35,25 @@ function sleepComponent(r: RecoveryInput | null, goal: number): Component {
   return { score, weight: 0.35, detail: `${r.sleepHours.toFixed(1)} h of ${goal} h goal${r.sleepQuality ? `, quality ${r.sleepQuality}/5` : ""}.`, missing: false };
 }
 
-function wellnessComponent(r: RecoveryInput | null): Component {
+/**
+ * How you feel: the check-in ratings, plus resting heart rate when a watch provides it. A resting pulse
+ * well above your usual (8+ bpm) is a common sign of incomplete recovery, illness or stress.
+ */
+function wellnessComponent(r: RecoveryInput | null, hrBaseline: number | null): Component {
+  const hrDelta = r?.restingHr && hrBaseline ? r.restingHr - hrBaseline : null;
   const parts = [
     r?.soreness != null ? scale(r.soreness, 1, 5) : null,
     r?.energy != null ? scale(r.energy, 5, 1) : null,
     r?.stress != null ? scale(r.stress, 1, 5) : null,
     r?.motivation != null ? scale(r.motivation, 5, 1) : null,
+    hrDelta != null ? scale(hrDelta, -2, 8) : null,
   ].filter((x): x is number => x !== null);
-  if (parts.length === 0) return { score: 70, weight: 0.35, detail: "No morning check-in yet.", missing: true };
+  const hrText = r?.restingHr ? ` Resting heart rate ${Math.round(r.restingHr)} bpm${hrBaseline ? ` (usual ${Math.round(hrBaseline)})` : ""}.` : "";
+  if (parts.length === 0) return { score: 70, weight: 0.35, detail: `No morning check-in yet.${hrText}`, missing: true };
   const score = Math.round(parts.reduce((a, b) => a + b, 0) / parts.length);
-  return { score, weight: 0.35, detail: `Soreness ${r?.soreness ?? "-"}/5, energy ${r?.energy ?? "-"}/5, stress ${r?.stress ?? "-"}/5.`, missing: false };
+  const checkin = r?.soreness != null || r?.energy != null || r?.stress != null
+    ? `Soreness ${r?.soreness ?? "-"}/5, energy ${r?.energy ?? "-"}/5, stress ${r?.stress ?? "-"}/5.` : "No check-in today.";
+  return { score, weight: 0.35, detail: checkin + hrText, missing: false };
 }
 
 /**
@@ -107,11 +117,13 @@ export function computeReadiness(args: {
   kcalTarget: number;
   proteinTarget: number;
   sleepGoal: number;
+  /** Average resting heart rate over the previous 2 weeks, if known. */
+  hrBaseline?: number | null;
   now?: Date;
 }): Readiness {
   const components = {
     sleep: sleepComponent(args.recovery, args.sleepGoal),
-    wellness: wellnessComponent(args.recovery),
+    wellness: wellnessComponent(args.recovery, args.hrBaseline ?? null),
     load: loadComponent(args.workouts, args.date),
     nutrition: nutritionComponent(args.yesterday, args.kcalTarget, args.proteinTarget),
   };

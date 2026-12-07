@@ -304,6 +304,10 @@ const RecoveryLogSchema = new Schema(
     energy: Number, // 1 = drained, 5 = great
     stress: Number, // 1 = calm, 5 = very stressed
     motivation: Number, // 1 = none, 5 = fired up
+    /** Resting heart rate (bpm) from Health Connect / Apple Health. */
+    restingHr: Number,
+    /** Where sleepHours came from: "manual" (check-in) or "health" (synced). Synced values never overwrite manual ones. */
+    sleepSource: String,
   },
   { timestamps: true },
 );
