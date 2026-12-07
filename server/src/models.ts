@@ -64,6 +64,8 @@ const UserSchema = new Schema(
       trainingDaysPerWeek: Number,
       programId: String,
       stepGoal: { type: Number, default: 8000 },
+      /** Daily water goal in ml. Unset = about 35 ml per kg of body weight. */
+      waterGoalMl: Number,
       sleepGoalHours: { type: Number, default: 8 },
     },
   },
@@ -168,6 +170,46 @@ const RoutineSchema = new Schema(
 );
 export const Routine = mongoose.model("Routine", RoutineSchema);
 
+// ---------- Saved meals ("my usual breakfast": several foods logged in one tap) ----------
+const SavedMealSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    items: [{
+      food: { type: Schema.Types.ObjectId, ref: "Food", required: true },
+      foodName: { type: String, required: true },
+      servingLabel: { type: String, required: true },
+      quantity: { type: Number, required: true },
+      _id: false,
+    }],
+  },
+  { timestamps: true },
+);
+export const SavedMeal = mongoose.model("SavedMeal", SavedMealSchema);
+
+// ---------- Recipes (home dishes built from ingredients; each becomes a private Food) ----------
+const RecipeSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    ingredients: [{
+      food: { type: Schema.Types.ObjectId, ref: "Food", required: true },
+      foodName: { type: String, required: true },
+      grams: { type: Number, required: true },
+      _id: false,
+    }],
+    /** Weight of the whole dish after cooking (water is gained or lost). Unset = sum of ingredients. */
+    cookedGrams: Number,
+    /** Grams in one serving, e.g. a katori. */
+    servingGrams: { type: Number, default: 150 },
+    servingLabel: { type: String, default: "1 katori" },
+    /** The Food this recipe is logged as (kept in step with the ingredients). */
+    food: { type: Schema.Types.ObjectId, ref: "Food" },
+  },
+  { timestamps: true },
+);
+export const Recipe = mongoose.model("Recipe", RecipeSchema);
+
 // ---------- Daily logs (one per user per day) ----------
 const dayKey = {
   user: { type: Schema.Types.ObjectId, ref: "User", required: true },
@@ -184,6 +226,11 @@ const StepLogSchema = new Schema(
 );
 StepLogSchema.index({ user: 1, date: 1 }, { unique: true });
 export const StepLog = mongoose.model("StepLog", StepLogSchema);
+
+/** Water drunk in a day, in millilitres. */
+const WaterLogSchema = new Schema({ ...dayKey, ml: { type: Number, required: true } }, { timestamps: true });
+WaterLogSchema.index({ user: 1, date: 1 }, { unique: true });
+export const WaterLog = mongoose.model("WaterLog", WaterLogSchema);
 
 /** Sleep + morning check-in (all ratings 1-5). */
 const RecoveryLogSchema = new Schema(

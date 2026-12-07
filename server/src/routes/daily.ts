@@ -2,7 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { config } from "../config";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { CoachMessage, CoachUse, RecoveryLog, StepLog, WeightLog } from "../models";
+import { CoachMessage, CoachUse, RecoveryLog, StepLog, WaterLog, WeightLog } from "../models";
+import { waterGoalFor } from "./habits";
 import { getCoach } from "../services/coach";
 import { addDays, dateParam } from "../services/dates";
 import { buildInsights } from "../services/insights";
@@ -69,7 +70,7 @@ r.get("/steps", async (req, res) => {
 r.get("/dashboard", async (req, res) => {
   const date = dateParam(req.query.date);
   const snap = await buildSnapshot(me(req), date);
-  const plan = await nextWorkout(me(req), date, snap.readiness.band);
+  const [plan, water] = await Promise.all([nextWorkout(me(req), date, snap.readiness.band), WaterLog.findOne({ user: me(req)._id, date }).lean()]);
   const kgForSteps = snap.weight.latest?.trend ?? snap.profile?.weightKg ?? 70;
   res.json({
     date,
@@ -79,6 +80,7 @@ r.get("/dashboard", async (req, res) => {
     today: snap.today,
     steps: { today: snap.steps.today, goal: snap.targets.steps, kcal: Math.round((snap.steps.today ?? 0) * 0.04 * (kgForSteps / 70)) },
     sleep: snap.sleep,
+    water: { ml: water?.ml ?? 0, goal: waterGoalFor(me(req)) },
     weight: snap.weight,
     nextWorkout: plan,
     insights: buildInsights(snap).slice(0, 4),

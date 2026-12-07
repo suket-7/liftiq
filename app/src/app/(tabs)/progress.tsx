@@ -10,6 +10,8 @@ import { syncSteps } from "@/lib/steps";
 import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 import { useApi } from "@/lib/useApi";
+import { StreaksCard, WeekCard, type Summary } from "@/components/WeekSummary";
+import { remindersSupported } from "@/lib/reminders";
 
 interface WeightResponse { points: WeightPoint[]; weeklyRate: number | null; latest: WeightPoint | null; goal?: string }
 interface Lift { exerciseId: string; name: string; e1rm: number; sessions: number }
@@ -58,6 +60,7 @@ export default function Progress() {
   const weight = useApi<WeightResponse>(`/weight?date=${date}&days=60`);
   const steps = useApi<{ days: { date: string; steps: number }[] }>(`/steps?date=${date}`);
   const lifts = useApi<{ lifts: Lift[] }>("/stats/lifts");
+  const summary = useApi<Summary>(`/progress/summary?date=${date}`);
   const [kg, setKg] = useState("");
   const [stepInput, setStepInput] = useState("");
   const [liftId, setLiftId] = useState<string | null>(null);
@@ -108,7 +111,10 @@ export default function Progress() {
   const currentLift = liftId ?? lifts.data?.lifts[0]?.exerciseId;
 
   return (
-    <Screen refreshing={weight.loading} onRefresh={() => { void weight.reload(); void steps.reload(); void lifts.reload(); }}>
+    <Screen refreshing={weight.loading} onRefresh={() => { void weight.reload(); void steps.reload(); void lifts.reload(); void summary.reload(); }}>
+      {summary.data ? <WeekCard s={summary.data} /> : null}
+      {summary.data ? <StreaksCard s={summary.data} /> : null}
+
       <Card>
         <CardHeader icon="scale" color={section.progress} title="Body weight"
           subtitle={weight.data?.weeklyRate != null ? `${weight.data.weeklyRate > 0 ? "+" : ""}${weight.data.weeklyRate.toFixed(2)} kg per week` : "Trend from your weigh-ins"}
@@ -174,6 +180,7 @@ export default function Progress() {
         </Row>
         <View style={{ marginTop: 4 }}>
           <ListRow first icon="create-outline" label="Edit profile & plan" detail="Goal, diet, training days, program" onPress={() => router.push("/onboarding")} />
+          {remindersSupported ? <ListRow icon="notifications-outline" label="Reminders" detail="Check-in, meals, water, workouts, rest timer" onPress={() => router.push("/reminders")} /> : null}
           <ListRow icon="lock-closed-outline" label="Change password" onPress={() => router.push("/change-password")} />
           {user?.aiConsent ? <ListRow icon="chatbubbles-outline" label="Stop sharing my data with the AI coach" onPress={revokeAi} /> : null}
           {user?.photoConsent ? <ListRow icon="camera-outline" label="Stop sending food photos for recognition" onPress={revokePhoto} /> : null}

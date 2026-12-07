@@ -31,6 +31,9 @@ export default function RootLayout() {
           <Stack.Screen name="checkin" options={{ title: "Morning check-in", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="coach" options={{ title: "AI Coach" }} />
           <Stack.Screen name="exercises" options={{ title: "Exercise library" }} />
+          <Stack.Screen name="reminders" options={{ title: "Reminders" }} />
+          <Stack.Screen name="achievements" options={{ title: "Streaks & badges" }} />
+          <Stack.Screen name="recipe/[id]" options={{ title: "Recipe" }} />
           <Stack.Screen name="tour" options={{ headerShown: false, animation: "fade", gestureEnabled: false }} />
           <Stack.Screen name="routine/[id]" options={{ title: "Workout" }} />
           <Stack.Screen name="forgot" options={{ title: "Reset password" }} />

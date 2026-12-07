@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
-import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, Skeleton, T } from "@/components/ui";
+import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, SectionHeader, Skeleton, T } from "@/components/ui";
 import { api, type Food, type Meal } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { colors } from "@/lib/theme";
@@ -23,6 +23,39 @@ export default function AddFood() {
   const [serving, setServing] = useState<string>("grams");
   const [qty, setQty] = useState("1");
   const [saving, setSaving] = useState(false);
+  const [meals, setMeals] = useState<SavedMealRow[]>([]);
+  const [recipes, setRecipes] = useState<RecipeRow[]>([]);
+  const [logging, setLogging] = useState<string | null>(null);
+
+  // Reload my meals and recipes whenever this screen comes back into view (e.g. after making a recipe).
+  useFocusEffect(useCallback(() => {
+    api<{ meals: SavedMealRow[] }>("GET", "/meals").then((r) => setMeals(r.meals)).catch(() => {});
+    api<{ recipes: RecipeRow[] }>("GET", "/recipes").then((r) => setRecipes(r.recipes)).catch(() => {});
+  }, []));
+
+  async function logSavedMeal(m: SavedMealRow) {
+    setLogging(m._id);
+    try {
+      const r = await api<{ count: number }>("POST", `/meals/${m._id}/log`, { date, meal });
+      toast(`Added ${m.name} (${r.count} item${r.count === 1 ? "" : "s"}) to ${meal}`);
+      router.back();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setLogging(null);
+    }
+  }
+
+  function deleteSavedMeal(m: SavedMealRow) {
+    Alert.alert(`Delete "${m.name}"?`, "Days you already logged it on stay as they are.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: async () => {
+        try { await api("DELETE", `/meals/${m._id}`); setMeals((xs) => xs.filter((x) => x._id !== m._id)); toast("Meal deleted"); }
+        catch (e) { toast((e as Error).message, "error"); }
+      } },
+    ]);
+  }
+
 
   useEffect(() => {
     api<{ recent: typeof recent }>("GET", "/foods/recent").then((r) => setRecent(r.recent)).catch(() => {});
@@ -46,6 +79,15 @@ export default function AddFood() {
     const s = servingLabel && f.servings.some((x) => x.label === servingLabel) ? servingLabel : f.servings[0]?.label ?? "grams";
     setServing(s);
     setQty(quantity ? String(quantity) : s === "grams" ? "100" : "1");
+  }
+
+  async function openRecipe(rec: RecipeRow) {
+    try {
+      const { food } = await api<{ food: Food }>("GET", `/foods/${rec.foodId}`);
+      pick(food);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
   }
 
   const grams = useMemo(() => {
@@ -119,22 +161,51 @@ export default function AddFood() {
         <View style={{ flex: 1 }}>
           <Input placeholder="Search: roti, dal, paneer, biryani..." value={q} onChangeText={setQ} autoFocus />
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Scan a barcode" onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
-          <Ionicons name="barcode-outline" size={26} color="#05210F" />
+        <Pressable accessibilityRole="button" accessibilityLabel="Scan a barcode" onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="barcode-outline" size={26} color={colors.onPrimary} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 48, width: 48, borderRadius: 10, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
-          <Ionicons name="camera-outline" size={26} color="#05210F" />
+        <Pressable accessibilityRole="button" accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="camera-outline" size={26} color={colors.onPrimary} />
         </Pressable>
       </Row>
       <Chips options={[{ label: "Matches my diet", value: "diet" }, { label: "All foods", value: "all" }]} value={dietOnly ? "diet" : "all"} onChange={(v) => setDietOnly(v === "diet")} />
 
+      {!q && meals.length ? (
+        <>
+          <SectionHeader title="My meals" icon="bookmark" />
+          {meals.map((m) => (
+            <Row key={m._id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              <View style={{ flex: 1 }}>
+                <T style={{ fontWeight: "600" }} numberOfLines={1}>{m.name}</T>
+                <T variant="small" numberOfLines={1}>{m.items.length} item{m.items.length === 1 ? "" : "s"} · {m.kcal} kcal · {m.protein} g protein</T>
+              </View>
+              <IconButton icon="trash-outline" label={`Delete ${m.name}`} color={colors.faint} size={18} onPress={() => deleteSavedMeal(m)} />
+              <Button title="Add" icon="add" variant="secondary" style={{ height: 38, paddingHorizontal: 12 }} loading={logging === m._id} onPress={() => void logSavedMeal(m)} />
+            </Row>
+          ))}
+        </>
+      ) : null}
+      {!q ? (
+        <>
+          <SectionHeader title="My recipes" icon="book" action={{ title: "New", icon: "add", onPress: () => router.push("/recipe/new") }} />
+          {recipes.length ? recipes.map((rec) => (
+            <Row key={rec._id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              <Pressable style={{ flex: 1 }} onPress={() => void openRecipe(rec)} accessibilityRole="button" accessibilityLabel={`${rec.name}, ${rec.perServing?.kcal ?? 0} calories per ${rec.servingLabel}`}>
+                <T style={{ fontWeight: "600" }} numberOfLines={1}>{rec.name}</T>
+                <T variant="small" numberOfLines={1}>{rec.perServing ? `per ${rec.servingLabel?.replace(/^1 /, "")} · ${rec.perServing.kcal} kcal · ${rec.perServing.protein} g protein` : "No nutrition yet"}</T>
+              </Pressable>
+              <IconButton icon="create-outline" label={`Edit ${rec.name}`} color={colors.muted} size={18} onPress={() => router.push(`/recipe/${rec._id}`)} />
+            </Row>
+          )) : <T variant="small">Build a home recipe once, like your rajma or dal, and log it by the katori.</T>}
+        </>
+      ) : null}
       {!q && recent.length ? (
         <>
-          <T variant="label">Recent</T>
+          <SectionHeader title="Recent" icon="time" />
           {recent.map((r) => <FoodRow key={`r-${r.food._id}`} food={r.food} onPress={() => pick(r.food, r.servingLabel, r.quantity)} />)}
         </>
       ) : null}
-      <T variant="label">{q ? "Results" : "All foods"}</T>
+      <SectionHeader title={q ? "Results" : "All foods"} icon={q ? "search" : "list"} />
       {searching && !results.length ? <><Skeleton height={52} radius={10} /><Skeleton height={52} radius={10} /><Skeleton height={52} radius={10} /></> : null}
       {results.map((f) => <FadeIn key={f._id}><FoodRow food={f} onPress={() => pick(f)} /></FadeIn>)}
       {q && !searching && results.length === 0 ? (
@@ -158,3 +229,6 @@ function FoodRow({ food, onPress }: { food: Food; onPress: () => void }) {
     </Pressable>
   );
 }
+
+interface SavedMealRow { _id: string; name: string; items: { foodName: string }[]; kcal: number; protein: number }
+interface RecipeRow { _id: string; name: string; foodId: string; servingLabel?: string; perServing: { kcal: number; protein: number } | null }

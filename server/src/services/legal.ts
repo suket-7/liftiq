@@ -69,7 +69,7 @@ export function privacyPage() {
 <ul>
   <li><strong>Account:</strong> your name, email address and password. We store only a scrambled (hashed) form of your password, never the password itself.</li>
   <li><strong>Profile:</strong> sex, birth year, height, weight, goal, activity level, training experience, diet type, training days and program, and step and sleep goals.</li>
-  <li><strong>What you log:</strong> food entries and foods you add, workouts (exercises, sets, weights, reps, notes), workouts you save and exercises you mark as favourites, body weight, daily steps, sleep, and morning check-ins (energy, soreness, stress, motivation).</li>
+  <li><strong>What you log:</strong> food entries and foods you add, workouts (exercises, sets, weights, reps, notes), workouts you save and exercises you mark as favourites, recipes and saved meals, water, body weight, daily steps, sleep, and morning check-ins (energy, soreness, stress, motivation).</li>
   <li><strong>Steps:</strong> on iPhone, with your permission, the app reads your step count from the phone's motion sensor. Elsewhere you type it in.</li>
   <li><strong>AI coach chats:</strong> the messages you send to the coach and its replies.</li>
   <li><strong>Camera and photos:</strong> used only when you scan a barcode or photograph a meal. Barcode scanning happens on your phone. Meal photos are covered below.</li>
@@ -108,7 +108,7 @@ ${photoSection}
 <h2>Your rights and choices</h2>
 <ul>
   <li><strong>Access and correct:</strong> see and edit your profile and logs in the app, or ask us for a copy of your data.</li>
-  <li><strong>Delete:</strong> delete your account in the app (Progress → Delete account). This permanently erases your profile, logs, saved workouts, coach chats and the foods you added without a barcode, straight away.</li>
+  <li><strong>Delete:</strong> delete your account in the app (Progress → Delete account). This permanently erases your profile, logs, saved workouts, recipes, saved meals, coach chats and the foods you added without a barcode, straight away.</li>
   <li><strong>Withdraw consent:</strong> turn off the AI coach or photo logging in Progress → Account, or delete your account.</li>
   <li><strong>Complain:</strong> contact us below. If you're not satisfied with our answer, you may complain to the Data Protection Board of India.</li>
   <li><strong>Nominate:</strong> you may name someone to exercise these rights for you if you die or become unable to, by emailing us.</li>

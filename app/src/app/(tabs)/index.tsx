@@ -1,9 +1,12 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Bar, Button, Card, CardHeader, CountUp, IconBadge, Loading, Ring, Row, Screen, T } from "@/components/ui";
+import { WaterCard } from "@/components/WaterCard";
+import { remindersSupported } from "@/lib/reminders";
 import { api, type Insight, type Nutrients, type Plan, type Readiness, type Targets, type WeightPoint } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
@@ -19,6 +22,7 @@ interface Dashboard {
   steps: { today: number | null; goal: number; kcal: number };
   sleep: { lastNight: number | null; avg7: number | null };
   weight: { latest: WeightPoint | null; weeklyRate: number | null };
+  water?: { ml: number; goal: number };
   nextWorkout: Plan;
   insights: Insight[];
 }
@@ -35,6 +39,15 @@ export default function Today() {
   const { data, error, loading, reload } = useApi<Dashboard>(`/dashboard?date=${date}`);
   const [starting, setStarting] = useState(false);
   const insets = useSafeAreaInsets();
+  const summary = useApi<{ streaks: { logging: number; workoutWeeks: number } }>(`/progress/summary?date=${date}`);
+  // Offer reminders once, until the user sets them up or says not now.
+  const [askReminders, setAskReminders] = useState(false);
+  useEffect(() => {
+    if (!remindersSupported) return;
+    void Promise.all([AsyncStorage.getItem("liftiq_reminders"), AsyncStorage.getItem("liftiq_reminders_prompt")])
+      .then(([set, dismissed]) => setAskReminders(!set && !dismissed));
+  }, []);
+  const dismissReminders = () => { setAskReminders(false); void AsyncStorage.setItem("liftiq_reminders_prompt", "1"); };
 
   // Pull the latest step count from the phone each time Today opens (iPhone only).
   useFocusEffect(useCallback(() => {
@@ -62,7 +75,7 @@ export default function Today() {
   const capitalize = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
   return (
-    <Screen refreshing={loading} onRefresh={reload}>
+    <Screen refreshing={loading} onRefresh={() => { void reload(); void summary.reload(); }}>
       <View style={{ height: insets.top }} />
 
       {/* Hero: greeting and readiness, tinted by how ready you are */}
@@ -70,6 +83,12 @@ export default function Today() {
         accessibilityLabel={`${greeting(new Date().getHours())}, ${firstName}. Readiness ${r.score} out of 100. ${r.headline}. Opens recovery.`}>
         <T variant="small">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</T>
         <T variant="h1">{greeting(new Date().getHours())}, {firstName}</T>
+        {summary.data && summary.data.streaks.logging >= 2 ? (
+          <Row style={{ gap: 6, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: colors.warn + "1F", borderWidth: 1, borderColor: colors.warn + "44" }}>
+            <Ionicons name="flame" size={14} color={colors.warn} />
+            <T variant="small" color={colors.warn} style={{ fontWeight: "700" }}>{summary.data.streaks.logging}-day logging streak</T>
+          </Row>
+        ) : null}
         <Row style={{ gap: 16, marginTop: 6 }}>
           <Ring value={r.score} max={100} size={100} stroke={10} color={tint}>
             <CountUp value={r.score} />
@@ -118,6 +137,18 @@ export default function Today() {
           </View>
         </Row>
       </Card>
+
+      <WaterCard date={date} ml={data.water?.ml} goal={data.water?.goal} />
+
+      {askReminders ? (
+        <Card>
+          <CardHeader icon="notifications" color={colors.accent} title="Turn on reminders?" subtitle="Check-in, weigh-in, meals, water and workout days" />
+          <Row>
+            <View style={{ flex: 1 }}><Button title="Not now" variant="ghost" onPress={dismissReminders} /></View>
+            <View style={{ flex: 1 }}><Button title="Set up" icon="notifications-outline" variant="secondary" onPress={() => { dismissReminders(); router.push("/reminders"); }} /></View>
+          </Row>
+        </Card>
+      ) : null}
 
       {/* Steps, sleep, weight */}
       <Row style={{ alignItems: "stretch", gap: 12 }}>

@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { Bar, Button, Card, CardHeader, Chips, CountUp, IconButton, Input, Loading, Ring, Row, Screen, Sheet, Stepper, T } from "@/components/ui";
+import { WaterCard } from "@/components/WaterCard";
 import { api, type FoodEntry, type Meal, type Nutrients, type Targets } from "@/lib/api";
 import { localDate, prettyDate, shiftDate } from "@/lib/date";
 import { haptic } from "@/lib/haptics";
@@ -37,6 +38,7 @@ export default function FoodTab() {
   const [editing, setEditing] = useState<FoodEntry | null>(null);
   const [quickMeal, setQuickMeal] = useState<Meal | null>(null);
   const [copying, setCopying] = useState<Meal | null>(null);
+  const [saveMeal, setSaveMeal] = useState<{ meal: Meal; label: string } | null>(null);
 
   if (!data) return <Loading error={error} onRetry={reload} />;
   const { totals, targets: t } = data;
@@ -87,6 +89,8 @@ export default function FoodTab() {
         </T>
       </Card>
 
+      <WaterCard date={date} />
+
       <Card onPress={() => setShowMicros((s) => !s)} accessibilityLabel={showMicros ? "Hide micronutrients" : "Show fiber and micronutrients"}>
         <CardHeader icon="leaf" color={colors.primary} title="Fibre & micronutrients" subtitle={showMicros ? "ICMR-NIN 2020 targets" : "Iron, calcium, B12, vitamin D, sodium…"}
           right={<Ionicons name={showMicros ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />} />
@@ -134,13 +138,19 @@ export default function FoodTab() {
                   accessibilityHint={`Copies yesterday's ${m.label.toLowerCase()} to this day`}
                 />
               </Row>
-            ) : null}
+            ) : (
+              <Row style={{ justifyContent: "flex-end" }}>
+                <Button title="Save as my meal" icon="bookmark-outline" variant="ghost" style={{ height: 36, paddingHorizontal: 8 }}
+                  onPress={() => setSaveMeal({ meal: m.key, label: m.label })} accessibilityHint="Lets you log these foods again in one tap" />
+              </Row>
+            )}
           </Card>
         );
       })}
 
       <EditEntrySheet entry={editing} onClose={() => setEditing(null)} onChanged={() => { setEditing(null); void reload(); }} />
       <QuickAddSheet meal={quickMeal} date={date} onClose={() => setQuickMeal(null)} onAdded={() => { setQuickMeal(null); void reload(); }} />
+      <SaveMealSheet target={saveMeal} date={date} onClose={() => setSaveMeal(null)} />
     </Screen>
   );
 }
@@ -252,6 +262,36 @@ function QuickAddSheet({ meal, date, onClose, onAdded }: { meal: Meal | null; da
         <View style={{ flex: 1 }}><Input label="Fat g" value={fat} onChangeText={setFat} keyboardType="decimal-pad" placeholder="0" /></View>
       </Row>
       <Button title="Add" icon="add" onPress={add} loading={busy} disabled={num(kcal) < 1} />
+    </Sheet>
+  );
+}
+
+/** Saves the foods in one meal (e.g. today's breakfast) as a reusable meal. */
+function SaveMealSheet({ target, date, onClose }: { target: { meal: Meal; label: string } | null; date: string; onClose: () => void }) {
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(target);
+  if (target && target !== shown) { setShown(target); setName(`My usual ${target.label.toLowerCase()}`); }
+  const t = target ?? shown;
+  if (!t) return null;
+  async function save() {
+    setBusy(true);
+    try {
+      const r = await api<{ skipped: number }>("POST", "/meals/from-log", { name: name.trim(), date, meal: t!.meal });
+      toast(r.skipped ? `Saved. ${r.skipped} photo or quick-add item${r.skipped === 1 ? " wasn't" : "s weren't"} included` : `Saved "${name.trim()}"`);
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet visible={!!target} onClose={onClose} title="Save as my meal">
+      <T variant="small">Log these foods again in one tap from Add food → My meals.</T>
+      <Input label="Name" value={name} onChangeText={setName} maxLength={60} placeholder="e.g. Usual breakfast" />
+      <Button title="Save meal" icon="bookmark" onPress={save} loading={busy} disabled={!name.trim()} />
     </Sheet>
   );
 }

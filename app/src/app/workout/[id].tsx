@@ -10,6 +10,7 @@ import { localDate, prettyDate } from "@/lib/date";
 import { targetsText } from "@/lib/exercises";
 import { useToast } from "@/lib/toast";
 import { haptic } from "@/lib/haptics";
+import { cancelRestAlert, scheduleRestAlert } from "@/lib/reminders";
 import { useReducedMotion } from "@/lib/motion";
 import { colors } from "@/lib/theme";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/workoutDraft";
@@ -81,6 +82,13 @@ export default function WorkoutScreen() {
     api<{ last: Record<string, LastSets> }>("GET", `/stats/last-sets?ids=${exerciseIds}&exclude=${id}`)
       .then((r) => setLast(r.last)).catch(() => {});
   }, [exerciseIds, finished, id]);
+
+  // Lock-screen alert for the end of rest: follows the timer (start, +30s, skip, finish, leaving the screen).
+  useEffect(() => {
+    if (restEnd) void scheduleRestAlert(restEnd);
+    else void cancelRestAlert();
+  }, [restEnd]);
+  useEffect(() => () => { void cancelRestAlert(); }, []);
 
   // Rest timer tick.
   useEffect(() => {
