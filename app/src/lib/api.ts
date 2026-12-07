@@ -121,14 +121,14 @@ export interface PlannedExercise { exerciseId: string; name: string; sets: numbe
 export interface Plan { program: { id: string; name: string }; dayName: string; exercises: PlannedExercise[] }
 
 export interface WorkoutSet { weight: number; reps: number; rir?: number | null; warmup?: boolean; done?: boolean }
-export interface WorkoutExercise { exerciseId: string; repMin?: number; repMax?: number; sets: WorkoutSet[] }
+export interface WorkoutExercise { exerciseId: string; /** superset letter */ group?: string | null; repMin?: number; repMax?: number; sets: WorkoutSet[] }
 export interface Workout { _id: string; date: string; dayName?: string; programId?: string; startedAt: string; finishedAt?: string | null; exercises: WorkoutExercise[]; notes?: string }
 
 export type Equipment = "barbell" | "dumbbell" | "machine" | "cable" | "bodyweight";
 export interface Exercise { id: string; name: string; primary: string[]; secondary: string[]; equipment: Equipment; increment: number; compound: boolean; pattern?: string }
 
 /** A workout the user built and saved ("My workouts"). */
-export interface RoutineExercise { exerciseId: string; sets: number; repMin: number; repMax: number }
+export interface RoutineExercise { exerciseId: string; group?: string | null; sets: number; repMin: number; repMax: number }
 export interface Routine { _id: string; name: string; exercises: RoutineExercise[]; lastUsedAt?: string; updatedAt?: string }
 
 export interface Food {

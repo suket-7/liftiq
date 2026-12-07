@@ -2,6 +2,7 @@ import { secureStorage } from "./secureStorage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError, markAuthLoaded, setAuthToken, setUnauthorizedHandler, type User } from "./api";
 import { clearDrafts } from "./workoutDraft";
+import { photosSupported, removeAllPhotos } from "./photos";
 
 const TOKEN_KEY = "liftiq_token";
 
@@ -119,6 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async deleteAccount(password) {
       await api("DELETE", "/me", { password });
       await clearDrafts();
+      if (photosSupported) await removeAllPhotos().catch(() => {});
       await logout();
     },
   }), [ready, startError, retryStart, user, logout]);

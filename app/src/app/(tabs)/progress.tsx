@@ -11,6 +11,7 @@ import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 import { useApi } from "@/lib/useApi";
 import { StreaksCard, WeekCard, type Summary } from "@/components/WeekSummary";
+import { MeasurementsCard, PhotosCard, VolumeCard } from "@/components/ProgressExtras";
 import { remindersSupported } from "@/lib/reminders";
 
 interface WeightResponse { points: WeightPoint[]; weeklyRate: number | null; latest: WeightPoint | null; goal?: string }
@@ -138,6 +139,9 @@ export default function Progress() {
         </Row>
       </Card>
 
+<MeasurementsCard />
+      <PhotosCard />
+
       <Card>
         <CardHeader icon="footsteps" color={section.today} title="Steps" subtitle={`Last 7 days · goal ${(user?.profile?.stepGoal ?? 8000).toLocaleString()}`}
           right={Platform.OS === "ios" ? <Button title="Sync" icon="sync" variant="ghost" style={{ height: 34, paddingHorizontal: 8 }} onPress={sync} /> : undefined} />
@@ -149,7 +153,8 @@ export default function Progress() {
       </Card>
 
       <Card>
-        <CardHeader icon="trending-up" color={section.progress} title="Strength" subtitle="Estimated 1-rep max per lift" />
+        <CardHeader icon="trending-up" color={section.progress} title="Strength" subtitle="Estimated 1-rep max per lift"
+          right={currentLift ? <Button title="History" variant="ghost" style={{ height: 32, paddingHorizontal: 6 }} onPress={() => router.push(`/exercise/${currentLift}`)} /> : undefined} />
         {lifts.data?.lifts.length ? (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -167,6 +172,8 @@ export default function Progress() {
           </>
         ) : <EmptyState icon="trending-up" title="No lifts tracked yet" text="Finish a workout and your estimated 1-rep max for each lift will be charted here." />}
       </Card>
+
+      <VolumeCard date={date} />
 
       <Card>
         <Row style={{ gap: 12 }}>

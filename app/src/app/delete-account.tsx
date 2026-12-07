@@ -36,7 +36,7 @@ export default function DeleteAccount() {
     <Screen>
       <Card>
         <CardHeader icon="warning" color={colors.danger} title="This can't be undone" subtitle="Deleting permanently erases:" />
-        <T>{`• Your account (${user?.email ?? ""})\n• Every workout, food log, weight, step and sleep entry\n• Workouts you saved and your favourite exercises\n• Your AI coach chat\n• Foods you added yourself`}</T>
+        <T>{`• Your account (${user?.email ?? ""})\n• Every workout, food log, weight, step and sleep entry\n• Workouts you saved and your favourite exercises\n• Your AI coach chat\n• Progress photos saved on this phone\n• Foods you added yourself`}</T>
         <T variant="small">Barcode products you added stay in the shared food database, with no link to you.</T>
       </Card>
       <Input label="Enter your password to confirm" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />

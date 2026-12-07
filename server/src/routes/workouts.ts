@@ -3,10 +3,10 @@ import { z } from "zod";
 import { EXERCISE_BY_ID, EXERCISES } from "../data/exercises";
 import { PROGRAMS } from "../data/programs";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { Routine, User, Workout, type UserDoc } from "../models";
-import { dateParam } from "../services/dates";
+import { ExerciseNote, Routine, User, Workout, type UserDoc } from "../models";
 import { nextWorkout, readinessFor, targetsFor } from "../services/snapshot";
-import { bestE1rm, e1rm, suggestNext, workingSets, type SetLike } from "../services/training";
+import { bestE1rm, e1rm, setsByMuscle, suggestNext, workingSets, type SetLike, type WorkoutLike } from "../services/training";
+import { addDays, dateParam } from "../services/dates";
 
 const r = Router();
 r.use(auth);
@@ -29,8 +29,11 @@ const setSchema = z.object({
   warmup: z.boolean().optional(),
   done: z.boolean().optional(),
 });
+/** Superset letter: exercises sharing one are done back to back. */
+const groupSchema = z.string().regex(/^[A-Z]$/).nullable().optional();
 const exerciseSchema = z.object({
   exerciseId: z.string().refine((id) => EXERCISE_BY_ID.has(id), "unknown exercise"),
+  group: groupSchema,
   repMin: z.number().int().optional(),
   repMax: z.number().int().optional(),
   sets: z.array(setSchema).max(20),
@@ -50,6 +53,7 @@ const routineSchema = z.object({
   name: z.string().trim().min(1, "give it a name").max(60),
   exercises: z.array(z.object({
     exerciseId: z.string().refine((id) => EXERCISE_BY_ID.has(id), "unknown exercise"),
+    group: groupSchema,
     sets: z.number().int().min(1).max(10),
     repMin: z.number().int().min(1).max(100),
     repMax: z.number().int().min(1).max(100),
@@ -107,7 +111,7 @@ r.post("/workouts", async (req, res) => {
           ?.exercises.find((x) => x.exerciseId === e.exerciseId)?.sets as SetLike[] | undefined;
         const s = suggestNext(EXERCISE_BY_ID.get(e.exerciseId)!, e.repMin, e.repMax, lastSets ?? null, readiness.band);
         const sets = readiness.band === "low" ? Math.max(1, e.sets - 1) : e.sets;
-        return { exerciseId: e.exerciseId, repMin: e.repMin, repMax: e.repMax, sets: Array.from({ length: sets }, () => ({ weight: s.weight ?? 0, reps: s.reps, rir: null, done: false })) };
+        return { exerciseId: e.exerciseId, group: e.group ?? undefined, repMin: e.repMin, repMax: e.repMax, sets: Array.from({ length: sets }, () => ({ weight: s.weight ?? 0, reps: s.reps, rir: null, done: false })) };
       }),
     });
     return res.status(201).json({ workout: w.toObject() });
@@ -191,12 +195,67 @@ r.get("/stats/exercise/:exerciseId", async (req, res) => {
   if (!EXERCISE_BY_ID.has(id)) throw new HttpError(404, "Unknown exercise");
   // "exercises.$" returns only the matching exercise of each workout.
   const list = await Workout.find({ user: me(req)._id, finishedAt: { $ne: null }, "exercises.exerciseId": id }, { date: 1, "exercises.$": 1 }).sort({ date: 1 }).lean();
-  const points = list.map((w) => {
+  const sessions = list.map((w) => {
     const sets = workingSets(w.exercises.find((e) => e.exerciseId === id)!.sets as SetLike[]);
     const best = sets.reduce((b, s) => (e1rm(s.weight ?? 0, s.reps ?? 0, s.rir) > e1rm(b.weight ?? 0, b.reps ?? 0, b.rir) ? s : b), sets[0] ?? {});
-    return { date: w.date, e1rm: bestE1rm(sets), topSet: best ? { weight: best.weight, reps: best.reps, rir: best.rir } : null };
-  }).filter((p) => p.e1rm > 0);
-  res.json({ exercise: EXERCISE_BY_ID.get(id), points });
+    const rirs = sets.map((s) => s.rir).filter((x): x is number => x != null);
+    return {
+      workoutId: String(w._id), date: w.date, e1rm: bestE1rm(sets),
+      topSet: sets.length ? { weight: best.weight ?? 0, reps: best.reps ?? 0, rir: best.rir ?? null } : null,
+      sets: sets.map((s) => ({ weight: s.weight ?? 0, reps: s.reps ?? 0, rir: s.rir ?? null })),
+      volume: Math.round(sets.reduce((n, s) => n + (s.weight ?? 0) * (s.reps ?? 0), 0)),
+      avgRir: rirs.length ? Math.round((rirs.reduce((x, y) => x + y, 0) / rirs.length) * 10) / 10 : null,
+    };
+  }).filter((p) => p.sets.length);
+
+  // Records: heaviest weight lifted for at least 1, 5 and 10 reps, best estimated 1RM, best single set by volume.
+  const all = sessions.flatMap((p) => p.sets.map((s) => ({ ...s, date: p.date })));
+  const heaviest = (minReps: number) => all.filter((s) => s.reps >= minReps).reduce<typeof all[number] | null>((b, s) => (!b || s.weight > b.weight ? s : b), null);
+  const bestSession = sessions.reduce<typeof sessions[number] | null>((b, p) => (!b || p.e1rm > b.e1rm ? p : b), null);
+  const bestVolume = all.reduce<typeof all[number] | null>((b, s) => (!b || s.weight * s.reps > b.weight * b.reps ? s : b), null);
+  const rec = (s: typeof all[number] | null) => (s && s.weight > 0 ? { weight: s.weight, reps: s.reps, date: s.date } : null);
+
+  res.json({
+    exercise: EXERCISE_BY_ID.get(id),
+    // Kept for older app versions: one point per session.
+    points: sessions.filter((p) => p.e1rm > 0).map((p) => ({ date: p.date, e1rm: p.e1rm, topSet: p.topSet })),
+    sessions: sessions.slice().reverse().slice(0, 40),
+    records: {
+      e1rm: bestSession && bestSession.e1rm > 0 ? { value: bestSession.e1rm, date: bestSession.date } : null,
+      rm1: rec(heaviest(1)), rm5: rec(heaviest(5)), rm10: rec(heaviest(10)), bestSet: rec(bestVolume),
+    },
+  });
+});
+
+/** Hard sets per muscle for each of the last few weeks (Monday to Sunday). Main muscles count 1, helpers 0.5. */
+r.get("/stats/volume", async (req, res) => {
+  const date = dateParam(req.query.date);
+  const weeks = Math.min(12, Math.max(1, Number(req.query.weeks) || 8));
+  const monday = addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const from = addDays(monday, -7 * (weeks - 1));
+  const list = await Workout.find({ user: me(req)._id, finishedAt: { $ne: null }, date: { $gte: from, $lte: date } }, { date: 1, "exercises.exerciseId": 1, "exercises.sets": 1 }).lean();
+  const out = Array.from({ length: weeks }, (_, i) => {
+    const start = addDays(from, i * 7), end = addDays(start, 6);
+    const inWeek = list.filter((w) => w.date >= start && w.date <= end) as unknown as WorkoutLike[];
+    return { start, muscles: setsByMuscle(inWeek) };
+  });
+  res.json({ weeks: out, target: { min: 10, max: 20 } });
+});
+
+// ---------- Per-exercise notes ----------
+r.get("/exercise-notes", async (req, res) => {
+  const notes = await ExerciseNote.find({ user: me(req)._id }).lean();
+  res.json({ notes: Object.fromEntries(notes.map((n) => [n.exerciseId, n.text])) });
+});
+
+/** Saves a note for an exercise; an empty note deletes it. */
+r.put("/exercise-notes/:exerciseId", async (req, res) => {
+  const id = req.params.exerciseId;
+  if (!EXERCISE_BY_ID.has(id)) throw new HttpError(404, "Unknown exercise");
+  const { text } = parse(z.object({ text: z.string().trim().max(500) }), req.body);
+  if (!text) await ExerciseNote.deleteOne({ user: me(req)._id, exerciseId: id });
+  else await ExerciseNote.updateOne({ user: me(req)._id, exerciseId: id }, { text }, { upsert: true });
+  res.json({ exerciseId: id, text });
 });
 
 /**

@@ -129,6 +129,8 @@ const SetSchema = new Schema(
 const WorkoutExerciseSchema = new Schema(
   {
     exerciseId: { type: String, required: true },
+    /** Exercises sharing a group letter are done as a superset (no rest between them). */
+    group: String,
     repMin: Number,
     repMax: Number,
     sets: [SetSchema],
@@ -158,6 +160,7 @@ const RoutineSchema = new Schema(
     name: { type: String, required: true, trim: true },
     exercises: [{
       exerciseId: { type: String, required: true },
+      group: String,
       sets: { type: Number, required: true },
       repMin: { type: Number, required: true },
       repMax: { type: Number, required: true },
@@ -210,6 +213,18 @@ const RecipeSchema = new Schema(
 );
 export const Recipe = mongoose.model("Recipe", RecipeSchema);
 
+// ---------- Per-exercise notes ("seat height 4", "use the narrow grip") ----------
+const ExerciseNoteSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    exerciseId: { type: String, required: true },
+    text: { type: String, required: true },
+  },
+  { timestamps: true },
+);
+ExerciseNoteSchema.index({ user: 1, exerciseId: 1 }, { unique: true });
+export const ExerciseNote = mongoose.model("ExerciseNote", ExerciseNoteSchema);
+
 // ---------- Daily logs (one per user per day) ----------
 const dayKey = {
   user: { type: Schema.Types.ObjectId, ref: "User", required: true },
@@ -226,6 +241,14 @@ const StepLogSchema = new Schema(
 );
 StepLogSchema.index({ user: 1, date: 1 }, { unique: true });
 export const StepLog = mongoose.model("StepLog", StepLogSchema);
+
+/** Body measurements in cm (and body-fat %), at most one entry per day. */
+const MeasurementSchema = new Schema(
+  { ...dayKey, waist: Number, chest: Number, hips: Number, arm: Number, thigh: Number, neck: Number, bodyFat: Number },
+  { timestamps: true },
+);
+MeasurementSchema.index({ user: 1, date: 1 }, { unique: true });
+export const Measurement = mongoose.model("Measurement", MeasurementSchema);
 
 /** Water drunk in a day, in millilitres. */
 const WaterLogSchema = new Schema({ ...dayKey, ml: { type: Number, required: true } }, { timestamps: true });

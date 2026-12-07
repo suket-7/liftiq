@@ -4,13 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Animated, Easing, Modal, Pressable, TextInput, Vibration, View } from "react-native";
 import { ExerciseFigure } from "@/components/ExerciseFigure";
 import { ExercisePicker, ExerciseSheet } from "@/components/ExercisePicker";
-import { Button, Card, EmptyState, IconButton, Input, Loading, Row, Screen, Sheet, T } from "@/components/ui";
+import { Button, Card, EmptyState, IconButton, Input, ListRow, Loading, Row, Screen, Sheet, T } from "@/components/ui";
 import { api, ApiError, type Exercise, type Plan, type Workout, type WorkoutExercise, type WorkoutSet } from "@/lib/api";
 import { localDate, prettyDate } from "@/lib/date";
 import { targetsText } from "@/lib/exercises";
 import { useToast } from "@/lib/toast";
 import { haptic } from "@/lib/haptics";
 import { cancelRestAlert, scheduleRestAlert } from "@/lib/reminders";
+import { BAR, plateColor, platesPerSide, warmupSets } from "@/lib/plates";
 import { useReducedMotion } from "@/lib/motion";
 import { colors } from "@/lib/theme";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/workoutDraft";
@@ -26,6 +27,13 @@ export default function WorkoutScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const toast = useToast();
   const [details, setDetails] = useState<Exercise | null>(null);
+  /** Which exercise's ⋯ menu / plate / warm-up / note sheet is open (index), if any. */
+  const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [platesFor, setPlatesFor] = useState<number | null>(null);
+  const [warmupFor, setWarmupFor] = useState<number | null>(null);
+  const [noteFor, setNoteFor] = useState<number | null>(null);
+  /** The user's own notes per exercise ("seat height 4"), kept across workouts. */
+  const [userNotes, setUserNotes] = useState<Record<string, string>>({});
   const [saveOpen, setSaveOpen] = useState(false);
   const [workout, setWorkout] = useState<Workout | null>(null);
   const [exercises, setExercises] = useState<Map<string, Exercise>>(new Map());
@@ -74,6 +82,10 @@ export default function WorkoutScreen() {
       }
     })();
   }, [id]);
+
+  useEffect(() => {
+    api<{ notes: Record<string, string> }>("GET", "/exercise-notes").then((r) => setUserNotes(r.notes)).catch(() => {});
+  }, []);
 
   // What the user lifted last time for each exercise in this workout ("Last time: 60 kg × 8").
   const exerciseIds = [...new Set(workout?.exercises.map((e) => e.exerciseId) ?? [])].sort().join(",");
@@ -156,7 +168,11 @@ export default function WorkoutScreen() {
     setField(ei, si, { done: !s.done });
     if (!s.done) {
       haptic.success();
-      const compound = exercises.get(workout!.exercises[ei].exerciseId)?.compound;
+      // In a superset, go straight to the next exercise; rest after the last one.
+      const here = workout!.exercises[ei];
+      const nextInGroup = here.group && workout!.exercises[ei + 1]?.group === here.group;
+      if (nextInGroup) { setRestEnd(null); return; }
+      const compound = exercises.get(here.exerciseId)?.compound;
       const t = clock();
       const total = (compound ? 150 : 90) * 1000;
       setRestTotal(total);
@@ -190,6 +206,36 @@ export default function WorkoutScreen() {
       [next[ei], next[j]] = [next[j], next[ei]];
       return next;
     });
+
+  /** Links an exercise with the next one as a superset (or unlinks it). */
+  const toggleSuperset = (ei: number) =>
+    update((exs) => {
+      const here = exs[ei], next = exs[ei + 1];
+      if (here.group) {
+        // Leaving a group; a group of one is no superset.
+        const g = here.group;
+        const left = exs.map((e, i) => (i === ei ? { ...e, group: undefined } : e));
+        return left.filter((e) => e.group === g).length === 1 ? left.map((e) => (e.group === g ? { ...e, group: undefined } : e)) : left;
+      }
+      if (!next) return exs;
+      const used = new Set(exs.map((e) => e.group).filter(Boolean));
+      const letter = next.group ?? "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").find((l) => !used.has(l)) ?? "A";
+      return exs.map((e, i) => (i === ei || i === ei + 1 ? { ...e, group: letter } : e));
+    });
+
+  /** Inserts warm-up sets before the working sets. */
+  const addWarmups = (ei: number, sets: { weight: number; reps: number }[]) =>
+    update((exs) => exs.map((e, i) => (i !== ei ? e : { ...e, sets: [...sets.map((w) => ({ weight: w.weight, reps: w.reps, rir: null, warmup: true, done: false })), ...e.sets.filter((x) => !x.warmup)] })));
+
+  async function saveNote(exerciseId: string, text: string) {
+    try {
+      await api("PUT", `/exercise-notes/${exerciseId}`, { text });
+      setUserNotes((n) => { const next = { ...n }; if (text.trim()) next[exerciseId] = text.trim(); else delete next[exerciseId]; return next; });
+      toast(text.trim() ? "Note saved" : "Note removed");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
 
   const addExercise = (ex: Exercise) => {
     update((exs) => [...exs, { exerciseId: ex.id, repMin: 8, repMax: 12, sets: [{ weight: 0, reps: 10, rir: null, done: false }] }]);
@@ -262,7 +308,13 @@ export default function WorkoutScreen() {
         {workout.exercises.map((e, ei) => {
           const ex = exercises.get(e.exerciseId);
           return (
-            <Card key={`${e.exerciseId}-${ei}`}>
+            <Card key={`${e.exerciseId}-${ei}`} style={e.group ? { borderColor: colors.accent + "88", borderLeftWidth: 3 } : undefined}>
+              {e.group ? (
+                <Row style={{ gap: 6 }}>
+                  <Ionicons name="link" size={14} color={colors.accent} />
+                  <T variant="label" color={colors.accent}>Superset {e.group}{workout.exercises[ei + 1]?.group === e.group ? " · no rest, go to the next exercise" : " · rest after this one"}</T>
+                </Row>
+              ) : null}
               <Row style={{ justifyContent: "space-between" }}>
                 <Pressable
                   onPress={() => ex && setDetails(ex)} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}
@@ -275,13 +327,7 @@ export default function WorkoutScreen() {
                     {e.repMin ? <T variant="small">Target {e.repMin}-{e.repMax} reps</T> : null}
                   </View>
                 </Pressable>
-                {!finished ? (
-                  <Row style={{ gap: 0 }}>
-                    <IconButton icon="chevron-up" label={`Move ${ex?.name ?? "exercise"} up`} disabled={ei === 0} onPress={() => moveExercise(ei, -1)} color={colors.muted} size={18} />
-                    <IconButton icon="chevron-down" label={`Move ${ex?.name ?? "exercise"} down`} disabled={ei === workout.exercises.length - 1} onPress={() => moveExercise(ei, 1)} color={colors.muted} size={18} />
-                    <IconButton icon="trash-outline" label={`Remove ${ex?.name ?? "exercise"}`} onPress={() => removeExercise(ei)} color={colors.faint} size={18} />
-                  </Row>
-                ) : null}
+                <IconButton icon="ellipsis-horizontal" label={`More for ${ex?.name ?? "exercise"}`} onPress={() => setMenuFor(ei)} color={colors.muted} size={20} style={{ backgroundColor: colors.cardAlt }} />
               </Row>
               {!finished && last[e.exerciseId] ? (
                 <View style={{ backgroundColor: colors.cardAlt, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>
@@ -289,6 +335,14 @@ export default function WorkoutScreen() {
                     <T variant="small" color={colors.text}>Last time</T> ({prettyDate(last[e.exerciseId].date)}): {last[e.exerciseId].sets.map((x) => `${x.weight}×${x.reps}`).join(" · ")}
                   </T>
                 </View>
+              ) : null}
+              {userNotes[e.exerciseId] ? (
+                <Pressable onPress={() => setNoteFor(ei)} accessibilityRole="button" accessibilityLabel={`Your note: ${userNotes[e.exerciseId]}. Tap to edit.`}>
+                  <Row style={{ gap: 6, alignItems: "flex-start" }}>
+                    <Ionicons name="pin" size={13} color={colors.warn} style={{ marginTop: 2 }} />
+                    <T variant="small" color={colors.text} style={{ flex: 1 }}>{userNotes[e.exerciseId]}</T>
+                  </Row>
+                </Pressable>
               ) : null}
               {notes.get(e.exerciseId) ? <T variant="small" color={colors.accent}>{notes.get(e.exerciseId)}</T> : null}
               <Row style={{ paddingTop: 4 }}>
@@ -298,10 +352,12 @@ export default function WorkoutScreen() {
                 <T variant="label" style={{ width: 52, textAlign: "center" }}>RIR</T>
                 <View style={{ width: 42 }} />
               </Row>
-              {e.sets.map((s, si) => (
-                <Row key={si} style={{ opacity: s.done ? 1 : 0.85 }}>
-                  <Pressable style={{ width: 28 }} onLongPress={() => !finished && removeSet(ei, si)} accessibilityLabel={`Set ${si + 1}${finished ? "" : ". Long-press to remove"}`}>
-                    <T color={s.done ? colors.primary : colors.muted}>{si + 1}</T>
+              {e.sets.map((s, si) => {
+                const number = s.warmup ? "W" : String(e.sets.slice(0, si + 1).filter((x) => !x.warmup).length);
+                return (
+                <Row key={si} style={{ opacity: s.warmup ? 0.7 : s.done ? 1 : 0.85 }}>
+                  <Pressable style={{ width: 28 }} onLongPress={() => !finished && removeSet(ei, si)} accessibilityLabel={`${s.warmup ? "Warm-up set" : `Set ${number}`}${finished ? "" : ". Long-press to remove"}`}>
+                    <T color={s.warmup ? colors.warn : s.done ? colors.primary : colors.muted} style={{ fontWeight: "700" }}>{number}</T>
                   </Pressable>
                   <NumberBox value={s.weight} onChange={(v) => setField(ei, si, { weight: v })} decimal editable={!finished} />
                   <NumberBox value={s.reps} onChange={(v) => setField(ei, si, { reps: Math.round(v) })} editable={!finished} />
@@ -314,9 +370,10 @@ export default function WorkoutScreen() {
                   >
                     <T>{s.rir ?? "–"}</T>
                   </Pressable>
-                  <SetCheck done={!!s.done} disabled={finished} onPress={() => toggleDone(ei, si)} label={`Set ${si + 1}: ${s.weight} kilograms for ${s.reps} reps`} />
+                  <SetCheck done={!!s.done} disabled={finished} onPress={() => toggleDone(ei, si)} label={`${s.warmup ? "Warm-up" : `Set ${number}`}: ${s.weight} kilograms for ${s.reps} reps`} />
                 </Row>
-              ))}
+                );
+              })}
               {!finished ? <Button title="Add set" icon="add" variant="ghost" style={{ height: 36 }} onPress={() => addSet(ei)} /> : null}
             </Card>
           );
@@ -337,6 +394,43 @@ export default function WorkoutScreen() {
       <Celebration result={done} onClose={() => { setDone(null); router.back(); }} />
       <ExercisePicker visible={picker} onPick={addExercise} onClose={() => setPicker(false)} />
       <ExerciseSheet exercise={details} onClose={() => setDetails(null)} />
+      {menuFor != null && workout.exercises[menuFor] ? (() => {
+        const ei = menuFor, e = workout.exercises[ei], ex = exercises.get(e.exerciseId);
+        const close = (then?: () => void) => { setMenuFor(null); if (then) setTimeout(then, 250); };
+        return (
+          <Sheet visible onClose={() => close()} title={ex?.name ?? "Exercise"}>
+            <View>
+              {!finished ? <ListRow first icon="flame-outline" label="Warm-up sets" detail="Ramp up to your first working weight" onPress={() => close(() => setWarmupFor(ei))} /> : null}
+              {ex?.equipment === "barbell" ? <ListRow first={finished} icon="disc-outline" label="Plate calculator" detail="Which plates to load on each side" onPress={() => close(() => setPlatesFor(ei))} /> : null}
+              {!finished && (e.group || workout.exercises[ei + 1]) ? (
+                <ListRow icon={e.group ? "unlink-outline" : "link-outline"} label={e.group ? "Remove from superset" : "Superset with the next exercise"}
+                  detail={e.group ? undefined : `Pairs it with ${exercises.get(workout.exercises[ei + 1].exerciseId)?.name ?? "the next one"}, no rest between`}
+                  onPress={() => close(() => toggleSuperset(ei))} />
+              ) : null}
+              <ListRow first={finished && ex?.equipment !== "barbell"} icon="pin-outline" label={userNotes[e.exerciseId] ? "Edit your note" : "Add a note"} detail="Seat height, grip, cues: shown every time" onPress={() => close(() => setNoteFor(ei))} />
+              <ListRow icon="stats-chart-outline" label="History & records" onPress={() => close(() => router.push(`/exercise/${e.exerciseId}`))} />
+              {!finished && ei > 0 ? <ListRow icon="arrow-up" label="Move up" onPress={() => close(() => moveExercise(ei, -1))} /> : null}
+              {!finished && ei < workout.exercises.length - 1 ? <ListRow icon="arrow-down" label="Move down" onPress={() => close(() => moveExercise(ei, 1))} /> : null}
+              {!finished ? <ListRow danger icon="trash-outline" label="Remove exercise" onPress={() => close(() => removeExercise(ei))} /> : null}
+            </View>
+          </Sheet>
+        );
+      })() : null}
+      <PlateSheet
+        exercise={platesFor != null ? workout.exercises[platesFor] : null}
+        name={platesFor != null ? exercises.get(workout.exercises[platesFor]?.exerciseId)?.name ?? "" : ""}
+        onClose={() => setPlatesFor(null)} />
+      <WarmupSheet
+        exercise={warmupFor != null ? workout.exercises[warmupFor] : null}
+        info={warmupFor != null ? exercises.get(workout.exercises[warmupFor]?.exerciseId) ?? null : null}
+        onClose={() => setWarmupFor(null)}
+        onAdd={(sets) => { if (warmupFor != null) addWarmups(warmupFor, sets); setWarmupFor(null); toast(`Added ${sets.length} warm-up sets`); }} />
+      <NoteSheet
+        name={noteFor != null ? exercises.get(workout.exercises[noteFor]?.exerciseId)?.name ?? "" : ""}
+        initial={noteFor != null ? userNotes[workout.exercises[noteFor]?.exerciseId] ?? "" : ""}
+        visible={noteFor != null}
+        onClose={() => setNoteFor(null)}
+        onSave={(text) => { if (noteFor != null) void saveNote(workout.exercises[noteFor].exerciseId, text); setNoteFor(null); }} />
       <SaveRoutineSheet visible={saveOpen} workout={workout} onClose={() => setSaveOpen(false)} onSaved={() => { setSaveOpen(false); toast("Saved to My workouts"); }} />
     </View>
   );
@@ -447,7 +541,7 @@ function SaveRoutineSheet({ visible, workout, onClose, onSaved }: { visible: boo
         exercises: workout.exercises.map((e) => {
           const working = e.sets.filter((s) => !s.warmup).length || 3;
           const repMin = e.repMin ?? 8;
-          return { exerciseId: e.exerciseId, sets: Math.min(10, working), repMin, repMax: Math.max(repMin, e.repMax ?? 12) };
+          return { exerciseId: e.exerciseId, group: e.group ?? undefined, sets: Math.min(10, working), repMin, repMax: Math.max(repMin, e.repMax ?? 12) };
         }),
       });
       onSaved();
@@ -463,6 +557,87 @@ function SaveRoutineSheet({ visible, workout, onClose, onSaved }: { visible: boo
       <T variant="small">{workout.exercises.length} exercise{workout.exercises.length === 1 ? "" : "s"}. You can change them later in Train → My workouts.</T>
       {error ? <T color={colors.danger}>{error}</T> : null}
       <Button title="Save" icon="bookmark" onPress={save} loading={busy} disabled={!name.trim() || !workout.exercises.length} />
+    </Sheet>
+  );
+}
+
+/** The plates to load on each side, for every weight used in this exercise. */
+function PlateSheet({ exercise, name, onClose }: { exercise: WorkoutExercise | null; name: string; onClose: () => void }) {
+  const [shown, setShown] = useState<WorkoutExercise | null>(exercise);
+  if (exercise && exercise !== shown) setShown(exercise);
+  const e = exercise ?? shown;
+  const weights = e ? [...new Set(e.sets.map((s) => s.weight).filter((w) => w > 0))].sort((a, b) => a - b) : [];
+  return (
+    <Sheet visible={!!exercise} onClose={onClose} title={`Plates · ${name}`}>
+      <T variant="small">Per side of a {BAR} kg bar. Collars not counted.</T>
+      {weights.length ? weights.map((w) => {
+        const { plates, leftover } = platesPerSide(w);
+        return (
+          <View key={w} style={{ gap: 6, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border }}>
+            <Row style={{ justifyContent: "space-between" }}>
+              <T variant="h3">{w} kg</T>
+              <T variant="small">{w < BAR ? "Lighter than the bar" : plates.length ? plates.join(" + ") + " kg each side" : "Empty bar"}</T>
+            </Row>
+            {w >= BAR ? (
+              <View style={{ flexDirection: "row", gap: 2, alignItems: "center" }} accessible accessibilityLabel={`${plates.join(", ")} kilogram plates on each side`}>
+                <View style={{ width: 34, height: 6, borderRadius: 3, backgroundColor: colors.muted }} />
+                {plates.map((p, i) => (
+                  <View key={i} style={{ width: p >= 10 ? 12 : 8, height: 18 + Math.min(42, p * 1.6), borderRadius: 3, backgroundColor: plateColor(p), alignItems: "center", justifyContent: "center" }} />
+                ))}
+                <View style={{ width: 10, height: 6, borderRadius: 3, backgroundColor: colors.muted }} />
+              </View>
+            ) : null}
+            {leftover > 0 ? <T variant="small" color={colors.warn}>Can&apos;t make exactly: {leftover} kg per side short with standard plates.</T> : null}
+          </View>
+        );
+      }) : <T>Enter a weight for a set first.</T>}
+    </Sheet>
+  );
+}
+
+/** Suggests warm-up sets for the first working weight and adds them. */
+function WarmupSheet({ exercise, info, onClose, onAdd }: {
+  exercise: WorkoutExercise | null; info: Exercise | null; onClose: () => void; onAdd: (sets: { weight: number; reps: number }[]) => void;
+}) {
+  const [shown, setShown] = useState<{ e: WorkoutExercise; info: Exercise | null } | null>(exercise ? { e: exercise, info } : null);
+  if (exercise && exercise !== shown?.e) setShown({ e: exercise, info });
+  const e = exercise ?? shown?.e;
+  const ex = info ?? shown?.info;
+  const working = e?.sets.find((s) => !s.warmup && s.weight > 0)?.weight ?? 0;
+  const sets = e ? warmupSets(working, { barbell: ex?.equipment === "barbell", increment: ex?.increment ?? 2.5 }) : [];
+  const hasWarmups = !!e?.sets.some((s) => s.warmup);
+  return (
+    <Sheet visible={!!exercise} onClose={onClose} title="Warm-up sets">
+      {working <= 0 ? <T>Enter the weight for your first working set, then come back here.</T> : sets.length ? (
+        <>
+          <T variant="small">Building to {working} kg. Keep warm-ups easy, stopping well short of tiring.</T>
+          {sets.map((w, i) => (
+            <Row key={i} style={{ justifyContent: "space-between", paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
+              <T style={{ fontWeight: "700" }} color={colors.warn}>W{i + 1}</T>
+              <T variant="h3">{w.weight} kg × {w.reps}</T>
+            </Row>
+          ))}
+          <Button title={hasWarmups ? "Replace my warm-up sets" : `Add ${sets.length} warm-up sets`} icon="flame" onPress={() => onAdd(sets)} />
+        </>
+      ) : <T>{working} kg is light enough to start without warm-up sets. A few easy reps of the movement are enough.</T>}
+    </Sheet>
+  );
+}
+
+/** Edit the note shown on this exercise every workout. */
+function NoteSheet({ name, initial, visible, onClose, onSave }: { name: string; initial: string; visible: boolean; onClose: () => void; onSave: (text: string) => void }) {
+  const [text, setText] = useState(initial);
+  const [for_, setFor] = useState<string | null>(null);
+  const key = visible ? `${name}|${initial}` : null;
+  if (key && key !== for_) { setFor(key); setText(initial); }
+  return (
+    <Sheet visible={visible} onClose={onClose} title={`Note · ${name}`}>
+      <Input value={text} onChangeText={setText} placeholder="e.g. Seat height 4, grip just outside shoulders" multiline maxLength={500}
+        style={{ height: 96, paddingTop: 12, textAlignVertical: "top" }} />
+      <Row>
+        {initial ? <View style={{ flex: 1 }}><Button title="Remove" variant="ghost" onPress={() => onSave("")} /></View> : null}
+        <View style={{ flex: 2 }}><Button title="Save note" icon="checkmark" onPress={() => onSave(text)} disabled={text.trim() === initial.trim()} /></View>
+      </Row>
     </Sheet>
   );
 }

@@ -2,7 +2,7 @@ import { Router, type Request } from "express";
 import type { Types } from "mongoose";
 import { z } from "zod";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { Food, FoodLog, NUTRIENT_KEYS, Recipe, RecoveryLog, SavedMeal, StepLog, User, WaterLog, WeightLog, Workout, type Nutrients, type UserDoc } from "../models";
+import { Food, FoodLog, Measurement, NUTRIENT_KEYS, Recipe, RecoveryLog, SavedMeal, StepLog, User, WaterLog, WeightLog, Workout, type Nutrients, type UserDoc } from "../models";
 import { addDays, dateParam } from "../services/dates";
 import { scaleNutrients, sumNutrients } from "../services/nutrition";
 import { targetsFor } from "../services/snapshot";
@@ -196,6 +196,31 @@ r.delete("/recipes/:id", async (req, res) => {
   const rec = await Recipe.findOneAndDelete({ _id: req.params.id, user: me(req)._id }).lean();
   if (!rec) throw new HttpError(404, "Recipe not found");
   if (rec.food) await Food.deleteOne({ _id: rec.food, createdBy: me(req)._id });
+  res.json({ ok: true });
+});
+
+// ---------- Body measurements ----------
+
+const cm = z.number().min(10).max(250).nullable().optional();
+r.get("/measurements", async (req, res) => {
+  const list = await Measurement.find({ user: me(req)._id }).sort({ date: 1 }).limit(400).lean();
+  res.json({ measurements: list.map(({ date, waist, chest, hips, arm, thigh, neck, bodyFat }) => ({ date, waist, chest, hips, arm, thigh, neck, bodyFat })) });
+});
+
+/** Saves the measurements for a day (fields left out are kept). */
+r.put("/measurements", async (req, res) => {
+  const { date, ...fields } = parse(z.object({
+    date: dateSchema, waist: cm, chest: cm, hips: cm, arm: cm, thigh: cm, neck: cm,
+    bodyFat: z.number().min(2).max(70).nullable().optional(),
+  }), req.body);
+  if (!Object.values(fields).some((v) => v != null)) throw new HttpError(400, "Enter at least one measurement");
+  const set = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+  await Measurement.updateOne({ user: me(req)._id, date }, { $set: set }, { upsert: true });
+  res.json({ ok: true });
+});
+
+r.delete("/measurements/:date", async (req, res) => {
+  await Measurement.deleteOne({ user: me(req)._id, date: String(req.params.date) });
   res.json({ ok: true });
 });
 

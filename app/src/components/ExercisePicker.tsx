@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { router } from "expo-router";
 import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { FlatList, Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Button, Chips, EmptyState, IconButton, Input, Row, Sheet, Skeleton, T } from "@/components/ui";
@@ -68,7 +69,10 @@ export function ExerciseSheet({ exercise, onClose, action }: {
           </View>
         ) : null}
       </ScrollView>
-      <Button title={fav ? "In your favourites" : "Add to favourites"} icon={fav ? "star" : "star-outline"} variant="secondary" onPress={() => void toggle(e.id)} />
+      <Row>
+        <View style={{ flex: 1 }}><Button title={fav ? "Favourited" : "Favourite"} icon={fav ? "star" : "star-outline"} variant="secondary" onPress={() => void toggle(e.id)} accessibilityHint={fav ? "Removes it from your favourites" : "Adds it to your favourites"} /></View>
+        <View style={{ flex: 1 }}><Button title="History" icon="stats-chart-outline" variant="secondary" onPress={() => { onClose(); router.push(`/exercise/${e.id}`); }} /></View>
+      </Row>
       {action ? <Button title={action.title} icon="add" onPress={() => action.onPress(e)} /> : null}
     </Sheet>
   );
