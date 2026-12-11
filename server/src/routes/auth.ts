@@ -18,6 +18,7 @@ const publicUser = (u: UserDoc) => ({
   disclaimerAccepted: Boolean(u.disclaimerAcceptedAt), aiConsent: Boolean(u.aiConsentAt), photoConsent: Boolean(u.photoConsentAt),
   favoriteExercises: u.favoriteExercises ?? [],
   tourSeen: Boolean(u.tourSeenAt),
+  fasting: u.fasting?.kind ? { kind: u.fasting.kind, until: u.fasting.until } : null,
   isAdmin: isAdmin(u),
 });
 
@@ -221,6 +222,18 @@ r.post("/me/logout-all", auth, async (req, res) => {
 r.put("/me/tour", auth, async (req, res) => {
   const { seen } = parse(z.object({ seen: z.boolean() }), req.body);
   const updated = await User.findByIdAndUpdate(me(req)._id, seen ? { tourSeenAt: new Date() } : { $unset: { tourSeenAt: 1 } }, { returnDocument: "after" }).lean<UserDoc>();
+  res.json({ user: publicUser(updated!) });
+});
+
+/** Starts or ends a fast. The plan and the coach adapt while it lasts. */
+r.put("/me/fasting", auth, async (req, res) => {
+  const body = parse(z.object({
+    kind: z.enum(["navratri", "ekadashi", "ramzan", "jain", "other"]).nullable(),
+    until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  }), req.body);
+  const updated = await User.findByIdAndUpdate(me(req)._id,
+    body.kind && body.until ? { fasting: { kind: body.kind, until: body.until } } : { $unset: { fasting: 1 } },
+    { returnDocument: "after" }).lean<UserDoc>();
   res.json({ user: publicUser(updated!) });
 });
 

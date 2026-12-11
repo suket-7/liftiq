@@ -46,6 +46,7 @@ export default function RootLayout() {
           <Stack.Screen name="exercise/[id]" options={{ title: "Exercise" }} />
           <Stack.Screen name="measurements" options={{ title: "Body measurements" }} />
           <Stack.Screen name="review" options={{ title: "Weekly review" }} />
+          <Stack.Screen name="guide" options={{ title: "Eat smart" }} />
           <Stack.Screen name="share" options={{ title: "Share", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="photos" options={{ title: "Progress photos" }} />
           <Stack.Screen name="tour" options={{ headerShown: false, animation: "fade", gestureEnabled: false }} />

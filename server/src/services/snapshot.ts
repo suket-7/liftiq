@@ -138,6 +138,8 @@ export async function buildSnapshot(user: UserDoc, date: string) {
     date,
     name: user.name,
     profile: user.profile,
+    /** A fast being kept today, if any. */
+    fasting: user.fasting?.kind && (user.fasting.until ?? "") >= date ? user.fasting.kind : null,
     targets,
     adaptiveTdee: adaptive,
     today: totals.get(date) ?? sumNutrients([]),

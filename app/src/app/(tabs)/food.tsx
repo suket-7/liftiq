@@ -97,6 +97,11 @@ export default function FoodTab() {
 
       <WaterCard date={date} />
 
+      <Card onPress={() => router.push("/guide")} accessibilityLabel="Eat smart: fasting mode, protein on a budget, festivals and weddings">
+        <CardHeader icon="compass" color={section.food} title="Eat smart" subtitle="Fasting mode · protein on a budget · festivals"
+          right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
+      </Card>
+
       <Card onPress={() => setShowMicros((s) => !s)} accessibilityLabel={showMicros ? "Hide micronutrients" : "Show fiber and micronutrients"}>
         <CardHeader icon="leaf" color={colors.primary} title="Fibre & micronutrients" subtitle={showMicros ? "ICMR-NIN 2020 targets" : "Iron, calcium, B12, vitamin D, sodium…"}
           right={<Ionicons name={showMicros ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />} />

@@ -50,6 +50,8 @@ const UserSchema = new Schema(
     photoConsentAt: Date,
     /** When the user finished (or skipped) the first-run app tour. Unset = show it. */
     tourSeenAt: Date,
+    /** A fast the user is keeping (Navratri, Ekadashi, Ramzan, a Jain fast...), up to and including `until`. */
+    fasting: { kind: { type: String, enum: ["navratri", "ekadashi", "ramzan", "jain", "other"] }, until: String },
     /** Exercise ids the user starred; shown first when adding exercises. */
     favoriteExercises: { type: [String], default: [] },
     profile: {

@@ -26,6 +26,15 @@ const PROTEIN_IDEA: Record<string, string> = {
   nonveg: "150 g chicken breast (~35 g protein)",
 };
 
+/** Protein that fits each kind of fast. */
+const FAST_PROTEIN: Record<string, string> = {
+  navratri: "paneer, curd, milk, makhana or roasted peanuts (rajgira and kuttu rotis beat sabudana for protein)",
+  ekadashi: "paneer, curd, milk, makhana or peanuts",
+  ramzan: "eggs, curd or paneer at sehri, and chicken, dal or chana at iftar, split across both meals",
+  jain: "paneer, curd, milk, moong or chana (whatever your fast allows)",
+  other: "the protein-rich foods your fast allows: milk, curd, paneer, nuts",
+};
+
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
 /** "07:00" minus hours, as "22:30". */
@@ -48,7 +57,9 @@ export function buildTodayPlan(s: Snapshot, next: NextWorkout, daysPerWeek: numb
   const lead = next.exercises[0];
   const progress = next.exercises.find((e) => e.suggestion.action === "increase" && e.suggestion.weight);
 
-  if (s.training.trainedToday) {
+  if (s.fasting === "ramzan" && !s.training.trainedToday) {
+    steps.push({ id: "train", icon: "moon", title: `Train ${next.dayName} after iftar, or just before it`, why: "Lifting while fasting and dehydrated is harder and riskier. Keep the weights, drop one set, and drink water between sets once you've eaten." });
+  } else if (s.training.trainedToday) {
     steps.push({ id: "rest", icon: "checkmark-circle", title: "Workout done: now recover", why: "Hit your protein, drink water and sleep well tonight. That's when the muscle is built." });
   } else if (r.band === "low") {
     steps.push({
@@ -75,7 +86,7 @@ export function buildTodayPlan(s: Snapshot, next: NextWorkout, daysPerWeek: numb
     ? `Training day: +${t.kcalShift} kcal of carbs to fuel it.`
     : t.dayType === "rest" && t.kcalShift < 0 ? `Rest day: ${Math.abs(t.kcalShift)} kcal fewer carbs; it goes up when you log a workout.` : "";
   if (proteinLeft > 15) {
-    const idea = PROTEIN_IDEA[s.profile?.diet ?? "veg"] ?? PROTEIN_IDEA.veg;
+    const idea = s.fasting ? FAST_PROTEIN[s.fasting] : PROTEIN_IDEA[s.profile?.diet ?? "veg"] ?? PROTEIN_IDEA.veg;
     steps.push({ id: "eat", icon: "restaurant", title: `Eat ${proteinLeft} g more protein`, why: `Try ${idea}. ${dayNote}`.trim() });
   } else if (kcalLeft > 300) {
     steps.push({ id: "eat", icon: "restaurant", title: `~${kcalLeft} kcal left today`, why: `Protein is on track. ${dayNote}`.trim() });

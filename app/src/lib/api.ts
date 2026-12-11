@@ -96,6 +96,8 @@ export interface Profile {
 export interface User {
   id: string; name: string; email: string; onboarded: boolean; profile?: Profile;
   disclaimerAccepted?: boolean; aiConsent?: boolean; photoConsent?: boolean; favoriteExercises?: string[];
+  /** A fast being kept, through `until` (inclusive). */
+  fasting?: { kind: FastKind; until: string } | null;
   /** False until the first-run tour is finished or skipped. (Missing on older servers: then no tour.) */
   tourSeen?: boolean;
   /** Can review and correct foods (server's ADMIN_EMAILS). */
@@ -151,3 +153,5 @@ export type Meal = "breakfast" | "lunch" | "snacks" | "dinner";
 
 export interface Insight { id: string; priority: number; title: string; text: string }
 export interface WeightPoint { date: string; kg: number; trend: number }
+
+export type FastKind = "navratri" | "ekadashi" | "ramzan" | "jain" | "other";
