@@ -12,6 +12,7 @@ import { api, type Insight, type Nutrients, type Plan, type PlanStep, type Readi
 import { localDate } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
 import { isHealthConnected, lastHealthSync, syncHealth } from "@/lib/health";
+import { syncNightPhone } from "@/lib/nightPhone";
 import { bandColor, colors, section } from "@/lib/theme";
 import { useApi } from "@/lib/useApi";
 
@@ -58,6 +59,8 @@ export default function Today() {
 
   // Pull the latest steps (and sleep and resting heart rate, if a health app is connected) when Today opens.
   useFocusEffect(useCallback(() => {
+    // Last night's phone use (Android, if turned on) feeds the sleep part of readiness.
+    syncNightPhone().then((r) => { if (r) void reload(); }).catch(() => {});
     (async () => {
       if (await isHealthConnected()) {
         const last = await lastHealthSync();

@@ -91,7 +91,9 @@ export function buildTodayPlan(s: Snapshot, next: NextWorkout, daysPerWeek: numb
     steps.push({
       id: "sleep", icon: "moon",
       title: wake ? `In bed by ${bedtimeFor(wake, t.sleepHours + 0.25)} tonight` : `Aim for ${t.sleepHours} h tonight`,
-      why: `You slept ${slept.toFixed(1)} h. Short sleep slows recovery and makes the next workout feel heavier.`,
+      why: s.sleep.phoneMinutes && s.sleep.phoneMinutes >= 15
+        ? `You slept about ${slept.toFixed(1)} h, after ${s.sleep.phoneMinutes} min on your phone in the night. Try leaving it out of reach tonight.`
+        : `You slept ${slept.toFixed(1)} h. Short sleep slows recovery and makes the next workout feel heavier.`,
     });
   }
 

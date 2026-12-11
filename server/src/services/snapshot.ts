@@ -4,7 +4,7 @@ import { PROGRAM_BY_ID, PROGRAMS, type Program } from "../data/programs";
 import { FoodLog, RecoveryLog, StepLog, WeightLog, Workout, type Nutrients, type UserDoc } from "../models";
 import { addDays } from "./dates";
 import { sumNutrients } from "./nutrition";
-import { computeReadiness, type Readiness } from "./readiness";
+import { computeReadiness, phoneSleepLossHours, type RecoveryInput, type Readiness } from "./readiness";
 import { computeTargets, type Targets } from "./targets";
 import { bestE1rm, setsByMuscle, suggestNext, type Suggestion, type WorkoutLike } from "./training";
 import { adaptiveTdee, weeklyRate, weightTrend, type WeightPoint } from "./weight";
@@ -109,6 +109,11 @@ export function stalledLifts(workouts: WorkoutLike[]): Array<{ exerciseId: strin
   return out;
 }
 
+function lastNightSleep(log: RecoveryInput | undefined) {
+  if (!log?.sleepHours) return null;
+  return Math.round((log.sleepHours - phoneSleepLossHours(log)) * 10) / 10;
+}
+
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 /** Everything the dashboard and the AI coach need about a user on a given day. */
@@ -140,7 +145,8 @@ export async function buildSnapshot(user: UserDoc, date: string) {
     readiness,
     weight: { latest: weight.latest, weeklyRate: weight.rate, recent: weight.points.slice(-14) },
     steps: { today: steps.find((s) => s.date === date)?.steps ?? null, avg7: avg(steps.filter((s) => s.date < date).map((s) => s.steps)) },
-    sleep: { lastNight: sleep.find((s) => s.date === date)?.sleepHours ?? null, wakeTime: sleep.find((s) => s.date === date)?.wakeTime ?? null, avg7: avg(sleep.map((s) => s.sleepHours).filter((h): h is number => typeof h === "number")) },
+    // Night-time phone use (Android) counts as sleep lost.
+    sleep: { lastNight: lastNightSleep(sleep.find((s) => s.date === date)), phoneMinutes: sleep.find((s) => s.date === date)?.phoneScreenMinutes ?? null, wakeTime: sleep.find((s) => s.date === date)?.wakeTime ?? null, avg7: avg(sleep.map((s) => s.sleepHours).filter((h): h is number => typeof h === "number")) },
     training: {
       workoutsLast14: workouts60.filter((w) => w.date > addDays(date, -14) && w.finishedAt).length,
       trainedToday: workouts60.some((w) => w.date === date && w.finishedAt),

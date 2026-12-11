@@ -79,6 +79,7 @@ export function privacyPage() {
   <li><strong>Steps:</strong> on iPhone, with your permission, the app reads your step count from the phone's motion sensor. Elsewhere you type it in.</li>
   <li><strong>Health Connect and Apple Health:</strong> only if you connect them, LiftIQ reads your daily steps, sleep and resting heart rate, to fill in your logs and improve your readiness score. It never writes to them, never reads other health data, and never shares or sells what it reads, or uses it for advertising. Disconnect any time in your phone's settings.</li>
   <li><strong>AI coach chats:</strong> the messages you send to the coach and its replies.</li>
+  <li><strong>Phone use at night (Android, only if you turn it on):</strong> for each night, the minutes your screen was on, how many times you picked up your phone, and your longest phone-free stretch.</li>
   <li><strong>Camera and photos:</strong> used only when you scan a barcode or photograph a meal. Barcode scanning happens on your phone. Meal photos are covered below. Progress photos you take of yourself are stored only on your phone and are never uploaded to us.</li>
 </ul>
 <p>We do not collect your location, contacts or advertising identifiers, we do not show ads, and we do not sell your data.</p>
@@ -96,6 +97,9 @@ export function privacyPage() {
   <li><strong>${esc(emailProvider())}</strong>: your name and email address, to deliver verification and password-reset codes.</li>
   <li><strong>Open Food Facts</strong>, a public food database: when you scan a barcode we don't know yet, we look up the barcode number there. Nothing about you is sent.</li>
 </ul>
+<h3>Phone use at night (Android)</h3>
+<p>If you turn on "Phone at night", the app uses Android's usage access to read when your screen was on and which apps you used between your bedtime and wake time. This is worked out on your phone. The names of the apps stay on your phone; only three totals are sent to our server: screen minutes, pickups and the longest phone-free stretch, which we use to estimate how much sleep you lost. Nothing is sent to an AI company except as part of your coach summary, if you also use the AI coach. You can turn it off in the app (Recovery → Phone at night), which deletes the saved totals, and revoke usage access in your phone's settings.</p>
+
 <h3>AI coach</h3>
 ${coachSection}
 <h3>Meal photos</h3>

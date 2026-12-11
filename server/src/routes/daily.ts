@@ -28,6 +28,28 @@ r.put("/recovery", async (req, res) => {
   res.json({ log });
 });
 
+/** Night-time phone use (Android, read on the phone). Totals only: no app names. */
+r.put("/recovery/phone", async (req, res) => {
+  const body = parse(z.object({
+    date: dateSchema,
+    screenMinutes: z.number().int().min(0).max(960),
+    pickups: z.number().int().min(0).max(500),
+    longestDarkMinutes: z.number().int().min(0).max(960),
+  }), req.body);
+  await RecoveryLog.updateOne(
+    { user: me(req)._id, date: body.date },
+    { phoneScreenMinutes: body.screenMinutes, phonePickups: body.pickups, phoneLongestDarkMinutes: body.longestDarkMinutes },
+    { upsert: true },
+  );
+  res.json({ ok: true });
+});
+
+/** Turning the feature off removes what was stored. */
+r.delete("/recovery/phone", async (req, res) => {
+  await RecoveryLog.updateMany({ user: me(req)._id }, { $unset: { phoneScreenMinutes: 1, phonePickups: 1, phoneLongestDarkMinutes: 1 } });
+  res.json({ ok: true });
+});
+
 r.get("/recovery", async (req, res) => {
   const date = dateParam(req.query.date);
   const { targets } = await targetsFor(me(req), date);

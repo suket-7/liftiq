@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { useWindowDimensions, View } from "react-native";
+import { NightPhoneCard } from "@/components/NightPhoneCard";
 import { Bar, BarChart, Button, Card, CardHeader, CountUp, EmptyState, Loading, Ring, Row, Screen, T } from "@/components/ui";
 import type { Readiness } from "@/lib/api";
 import { dayOfMonth, localDate } from "@/lib/date";
@@ -66,6 +67,8 @@ export default function Recovery() {
         </Row>
         <T variant="small" color={colors.faint}>Muscles usually recover 48–72 hours after a hard session.</T>
       </Card>
+
+      <NightPhoneCard onSynced={reload} />
 
       <Card>
         <CardHeader icon="moon" color={section.recovery} title="Sleep" subtitle="Last 14 days · dashed line = 8 h goal" />

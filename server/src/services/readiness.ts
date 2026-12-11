@@ -11,6 +11,10 @@ export interface RecoveryInput {
   stress?: number | null;
   motivation?: number | null;
   restingHr?: number | null;
+  /** Night-time phone use inside the sleep window (Android, with usage access). */
+  phoneScreenMinutes?: number | null;
+  phonePickups?: number | null;
+  phoneLongestDarkMinutes?: number | null;
 }
 
 export interface Component { score: number; weight: number; detail: string; missing: boolean }
@@ -27,12 +31,32 @@ export interface Readiness {
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 const scale = (v: number, best: number, worst: number) => clamp(((v - worst) / (best - worst)) * 100);
 
+/** Minutes it takes, on average, to fall back asleep after picking up the phone. */
+const REFALL_ASLEEP_MIN = 10;
+
+/**
+ * Sleep lost to the phone during the night (Android, with usage access): the minutes the screen was on, plus
+ * time to fall back asleep after each pickup. Capped so a bad reading can't wipe out a whole night.
+ */
+export function phoneSleepLossHours(r: RecoveryInput): number {
+  if (r.phoneScreenMinutes == null || !r.sleepHours) return 0;
+  const lost = (r.phoneScreenMinutes + REFALL_ASLEEP_MIN * (r.phonePickups ?? 0)) / 60;
+  return Math.min(lost, r.sleepHours * 0.8);
+}
+
 function sleepComponent(r: RecoveryInput | null, goal: number): Component {
   if (!r?.sleepHours) return { score: 70, weight: 0.35, detail: "No sleep logged - assuming average.", missing: true };
-  const hoursScore = clamp((r.sleepHours / goal) * 100);
-  const qualityScore = r.sleepQuality ? scale(r.sleepQuality, 5, 1) : hoursScore;
+  const lost = phoneSleepLossHours(r);
+  const slept = r.sleepHours - lost;
+  const hoursScore = clamp((slept / goal) * 100);
+  let qualityScore = r.sleepQuality ? scale(r.sleepQuality, 5, 1) : hoursScore;
+  // Broken sleep is worse than the hours suggest: the longest phone-free stretch should be 4-6 hours or more.
+  if (r.phoneLongestDarkMinutes != null) qualityScore = Math.min(qualityScore, scale(r.phoneLongestDarkMinutes, 360, 90));
   const score = Math.round(hoursScore * 0.7 + qualityScore * 0.3);
-  return { score, weight: 0.35, detail: `${r.sleepHours.toFixed(1)} h of ${goal} h goal${r.sleepQuality ? `, quality ${r.sleepQuality}/5` : ""}.`, missing: false };
+  const phone = lost >= 0.1
+    ? ` ${r.sleepHours.toFixed(1)} h in bed, minus ${lost.toFixed(1)} h on your phone (${r.phoneScreenMinutes} min screen time, ${r.phonePickups ?? 0} pickups).`
+    : "";
+  return { score, weight: 0.35, detail: `${slept.toFixed(1)} h of ${goal} h goal${r.sleepQuality ? `, quality ${r.sleepQuality}/5` : ""}.${phone}`, missing: false };
 }
 
 /**

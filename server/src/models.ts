@@ -308,6 +308,13 @@ const RecoveryLogSchema = new Schema(
     restingHr: Number,
     /** Where sleepHours came from: "manual" (check-in) or "health" (synced). Synced values never overwrite manual ones. */
     sleepSource: String,
+    /**
+     * Phone use during the sleep window, read on the phone from Android's usage access. Only these totals are
+     * stored: which apps were used stays on the phone.
+     */
+    phoneScreenMinutes: Number,
+    phonePickups: Number,
+    phoneLongestDarkMinutes: Number,
   },
   { timestamps: true },
 );
