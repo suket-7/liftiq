@@ -28,6 +28,7 @@ interface Dashboard {
   water?: { ml: number; goal: number };
   nextWorkout: Plan;
   plan?: TodayPlan;
+  trainerNotes?: { id: string; text: string; from: string }[];
   insights: Insight[];
 }
 
@@ -128,6 +129,15 @@ export default function Today() {
           <Button title="Log sleep & check-in (10 sec)" icon="moon" variant="secondary" onPress={() => router.push("/checkin")} />
         ) : null}
       </Card>
+
+      {/* Unread notes from the user's trainer */}
+      {data.trainerNotes?.length ? (
+        <Card tint={section.train}>
+          <CardHeader icon="ribbon" color={section.train} title={`From ${data.trainerNotes[0].from}`} subtitle="Your trainer" />
+          {data.trainerNotes.map((n) => <T key={n.id}>{n.text}</T>)}
+          <Button title="Got it" icon="checkmark" variant="secondary" onPress={() => { void api("PUT", "/social/notes/read").then(() => reload()); }} />
+        </Card>
+      ) : null}
 
       {/* Today's plan: what to do and why */}
       {data.plan?.steps.length ? (

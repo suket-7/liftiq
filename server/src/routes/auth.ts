@@ -5,7 +5,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { PROGRAM_BY_ID } from "../data/programs";
 import { auth, dateSchema, HttpError, isAdmin, me, parse, signToken } from "../http";
-import { CardioLog, CoachMessage, CoachUse, ExerciseNote, Food, FoodLog, FoodReport, Measurement, PhotoScan, Recipe, RecoveryLog, Routine, SavedMeal, StepLog, User, WaterLog, WeeklyReview, WeightLog, Workout, type UserDoc } from "../models";
+import { CardioLog, CoachMessage, Connection, TrainerNote, CoachUse, ExerciseNote, Food, FoodLog, FoodReport, Measurement, PhotoScan, Recipe, RecoveryLog, Routine, SavedMeal, StepLog, User, WaterLog, WeeklyReview, WeightLog, Workout, type UserDoc } from "../models";
 import { dateParam } from "../services/dates";
 import { config } from "../config";
 import { emailConfigured, sendEmail } from "../services/email";
@@ -18,6 +18,7 @@ const publicUser = (u: UserDoc) => ({
   disclaimerAccepted: Boolean(u.disclaimerAcceptedAt), aiConsent: Boolean(u.aiConsentAt), photoConsent: Boolean(u.photoConsentAt),
   favoriteExercises: u.favoriteExercises ?? [],
   tourSeen: Boolean(u.tourSeenAt),
+  isTrainer: Boolean(u.isTrainer),
   fasting: u.fasting?.kind ? { kind: u.fasting.kind, until: u.fasting.until } : null,
   isAdmin: isAdmin(u),
 });
@@ -191,6 +192,7 @@ r.delete("/me", auth, async (req, res) => {
     StepLog.deleteMany(mine), RecoveryLog.deleteMany(mine), CoachMessage.deleteMany(mine), CoachUse.deleteMany(mine), PhotoScan.deleteMany(mine),
     Routine.deleteMany(mine), WaterLog.deleteMany(mine), SavedMeal.deleteMany(mine), Recipe.deleteMany(mine),
     ExerciseNote.deleteMany(mine), Measurement.deleteMany(mine), CardioLog.deleteMany(mine), FoodReport.deleteMany(mine), WeeklyReview.deleteMany(mine),
+    Connection.deleteMany({ $or: [{ a: user._id }, { b: user._id }] }), TrainerNote.deleteMany({ $or: [{ trainer: user._id }, { client: user._id }] }),
   ]);
   // Private foods are deleted. Barcode products stay for other users, with no link back to this account.
   // Order matters: unlinking first would hide private foods from the delete.

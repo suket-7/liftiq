@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { config } from "../config";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
-import { CoachMessage, CoachUse, RecoveryLog, StepLog, WaterLog, WeightLog } from "../models";
+import { CoachMessage, CoachUse, RecoveryLog, StepLog, TrainerNote, User, WaterLog, WeightLog } from "../models";
 import { waterGoalFor } from "./habits";
 import { coachSharesForTraining, getCoach } from "../services/coach";
 import { addDays, dateParam } from "../services/dates";
@@ -94,7 +94,12 @@ r.get("/steps", async (req, res) => {
 r.get("/dashboard", async (req, res) => {
   const date = dateParam(req.query.date);
   const snap = await buildSnapshot(me(req), date);
-  const [plan, water] = await Promise.all([nextWorkout(me(req), date, snap.readiness.band), WaterLog.findOne({ user: me(req)._id, date }).lean()]);
+  const [plan, water, notes] = await Promise.all([
+    nextWorkout(me(req), date, snap.readiness.band),
+    WaterLog.findOne({ user: me(req)._id, date }).lean(),
+    TrainerNote.find({ client: me(req)._id, readAt: { $exists: false } }).sort({ createdAt: -1 }).limit(3).lean(),
+  ]);
+  const trainerNames = notes.length ? await User.find({ _id: { $in: notes.map((n) => n.trainer) } }, { name: 1 }).lean() : [];
   const kgForSteps = snap.weight.latest?.trend ?? snap.profile?.weightKg ?? 70;
   res.json({
     date,
@@ -109,6 +114,7 @@ r.get("/dashboard", async (req, res) => {
     nextWorkout: plan,
     plan: buildTodayPlan(snap, plan, me(req).profile?.trainingDaysPerWeek || programFor(me(req)).daysPerWeek),
     insights: buildInsights(snap).slice(0, 4),
+    trainerNotes: notes.map((n) => ({ id: String(n._id), text: n.text, from: trainerNames.find((t) => String(t._id) === String(n.trainer))?.name ?? "Your trainer" })),
   });
 });
 

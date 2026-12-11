@@ -97,6 +97,9 @@ export function privacyPage() {
   <li><strong>${esc(emailProvider())}</strong>: your name and email address, to deliver verification and password-reset codes.</li>
   <li><strong>Open Food Facts</strong>, a public food database: when you scan a barcode we don't know yet, we look up the barcode number there. Nothing about you is sent.</li>
 </ul>
+<h3>Friends and trainers</h3>
+<p>You can connect with other LiftIQ users by sharing your invite code. <strong>Friends</strong> see your first name and this week's totals: workouts, hard sets and your logging streak. Nothing else. If you join a <strong>trainer</strong> (a user who turned on trainer mode), you agree to let them see your name, goal, diet type, targets, food totals, workouts, weight trend, sleep, steps and readiness, and to send you notes in the app. You can remove a friend or leave your trainer at any time in Progress → Friends &amp; trainer, which ends their access straight away.</p>
+
 <h3>Phone use at night (Android)</h3>
 <p>If you turn on "Phone at night", the app uses Android's usage access to read when your screen was on and which apps you used between your bedtime and wake time. This is worked out on your phone. The names of the apps stay on your phone; only three totals are sent to our server: screen minutes, pickups and the longest phone-free stretch, which we use to estimate how much sleep you lost. Nothing is sent to an AI company except as part of your coach summary, if you also use the AI coach. You can turn it off in the app (Recovery → Phone at night), which deletes the saved totals, and revoke usage access in your phone's settings.</p>
 

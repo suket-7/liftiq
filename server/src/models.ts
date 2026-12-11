@@ -50,6 +50,10 @@ const UserSchema = new Schema(
     photoConsentAt: Date,
     /** When the user finished (or skipped) the first-run app tour. Unset = show it. */
     tourSeenAt: Date,
+    /** Code other people enter to add this user as a friend, or as their trainer. Made on first use. */
+    inviteCode: { type: String, unique: true, sparse: true },
+    /** Trainer mode: clients can link to this user with the invite code and share their logs. */
+    isTrainer: Boolean,
     /** A fast the user is keeping (Navratri, Ekadashi, Ramzan, a Jain fast...), up to and including `until`. */
     fasting: { kind: { type: String, enum: ["navratri", "ekadashi", "ramzan", "jain", "other"] }, until: String },
     /** Exercise ids the user starred; shown first when adding exercises. */
@@ -368,3 +372,32 @@ const WeeklyReviewSchema = new Schema(
 );
 WeeklyReviewSchema.index({ user: 1, weekStart: 1 }, { unique: true });
 export const WeeklyReview = mongoose.model("WeeklyReview", WeeklyReviewSchema);
+
+// ---------- Friends and trainers ----------
+/**
+ * A link between two users. "friend": both see each other's weekly totals (workouts, hard sets, logging streak).
+ * "trainer": `a` is the trainer and `b` the client, who agreed to share their detailed logs with `a`.
+ * Either side can remove the link; deleting an account removes all of its links.
+ */
+const ConnectionSchema = new Schema(
+  {
+    kind: { type: String, enum: ["friend", "trainer"], required: true },
+    a: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    b: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  },
+  { timestamps: true },
+);
+ConnectionSchema.index({ kind: 1, a: 1, b: 1 }, { unique: true });
+export const Connection = mongoose.model("Connection", ConnectionSchema);
+
+/** A short message from a trainer to a client, shown on the client's Today screen. */
+const TrainerNoteSchema = new Schema(
+  {
+    trainer: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    client: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    text: { type: String, required: true },
+    readAt: Date,
+  },
+  { timestamps: true },
+);
+export const TrainerNote = mongoose.model("TrainerNote", TrainerNoteSchema);

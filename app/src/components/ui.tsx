@@ -279,13 +279,16 @@ export function Row({ children, style }: { children: ReactNode; style?: StylePro
 
 // ---------- Text ----------
 
-export function T({ children, style, variant = "body", color, numberOfLines, onPress, accessibilityLabel }: {
+export function T({ children, style, variant = "body", color, numberOfLines, onPress, accessibilityLabel, selectable }: {
   children: ReactNode; style?: StyleProp<TextStyle>; variant?: "h1" | "h2" | "h3" | "body" | "small" | "label"; color?: string; numberOfLines?: number; onPress?: () => void;
   accessibilityLabel?: string;
+  /** Lets the user long-press to copy the text. */
+  selectable?: boolean;
 }) {
   return (
     <Text
       numberOfLines={numberOfLines}
+      selectable={selectable}
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={variant === "h1" || variant === "h2" ? "header" : onPress ? "link" : undefined}

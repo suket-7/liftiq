@@ -179,6 +179,11 @@ export default function Progress() {
 
       <VolumeCard date={date} />
 
+      <Card onPress={() => router.push("/friends")} accessibilityLabel="Friends and trainer: leaderboard, invite code, your trainer">
+        <CardHeader icon="people" color={section.progress} title="Friends & trainer" subtitle="This week's leaderboard, your invite code, trainer mode"
+          right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
+      </Card>
+
       <Card tint={section.coach} onPress={() => router.push("/review")} accessibilityLabel="Weekly review: your week in numbers and the one change for next week">
         <CardHeader icon="sparkles" color={section.coach} title="Weekly review" subtitle="Your week in numbers, and the one change for next week"
           right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
