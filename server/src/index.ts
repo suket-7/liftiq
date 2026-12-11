@@ -27,6 +27,19 @@ async function seedFoods() {
   console.log(`[seed] ${SEED_FOODS.length} foods available${missing.length ? ` (added ${missing.length})` : ""}`);
 }
 
+/**
+ * Render's free plan puts the server to sleep after 15 minutes without requests, and the next app open
+ * then waits ~50 seconds. Pinging our own public address every 10 minutes keeps it awake.
+ * Render sets RENDER_EXTERNAL_URL; on other hosts set KEEP_ALIVE_URL. KEEP_ALIVE=false turns it off.
+ */
+function startKeepAlive() {
+  const base = (process.env.KEEP_ALIVE_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/+$/, "");
+  if (!base || process.env.KEEP_ALIVE?.trim() === "false") return;
+  const ping = () => fetch(`${base}/health`, { signal: AbortSignal.timeout(30_000) }).catch((e: Error) => console.warn("[keep-alive] ping failed:", e.message));
+  setInterval(ping, 10 * 60_000).unref();
+  console.log(`[keep-alive] pinging ${base}/health every 10 minutes`);
+}
+
 function lanAddresses() {
   return Object.values(os.networkInterfaces()).flat()
     .filter((i) => i && i.family === "IPv4" && !i.internal)
@@ -67,6 +80,7 @@ async function main() {
   app.use(errorHandler);
 
   startCleanup();
+  startKeepAlive();
 
   const server = app.listen(config.port, "0.0.0.0", () => {
     console.log(`[server] LiftIQ API on http://localhost:${config.port}`);

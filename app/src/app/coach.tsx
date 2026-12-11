@@ -43,12 +43,16 @@ const STARTERS = [
   "Why is my bench stuck?",
   "Should I train today?",
   "Am I losing weight at a good rate?",
+  "What should I eat for the rest of today?",
+  "Plan my next workout",
 ];
 
 export default function Coach() {
   const insets = useSafeAreaInsets();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [provider, setProvider] = useState<string>("");
+  const [sharedWith, setSharedWith] = useState("");
+  const [sharesForTraining, setSharesForTraining] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const list = useRef<FlatList<Msg>>(null);
@@ -69,7 +73,9 @@ export default function Coach() {
   }
 
   useEffect(() => {
-    api<{ messages: Msg[]; provider: string }>("GET", "/coach/messages").then((r) => { setMessages(r.messages); setProvider(r.provider); }).catch(() => {});
+    api<{ messages: Msg[]; provider: string; sharedWith?: string; sharesForTraining?: boolean }>("GET", "/coach/messages")
+      .then((r) => { setMessages(r.messages); setProvider(r.provider); setSharedWith(r.sharedWith ?? ""); setSharesForTraining(Boolean(r.sharesForTraining)); })
+      .catch(() => {});
   }, []);
 
   async function send(message: string) {
@@ -106,8 +112,9 @@ export default function Coach() {
               <Card>
                 <T variant="h3">Allow the AI coach?</T>
                 <T variant="small">
-                  To answer, LiftIQ sends your messages and a summary of your data (profile, workouts, food, sleep, steps and weight) to Anthropic,
-                  which runs the Claude AI model. You can turn this off any time in Progress → Account.
+                  To answer, LiftIQ sends your messages and a summary of your data (profile, workouts, food, sleep, steps and weight) to {sharedWith || "an outside AI provider"}.
+                  {sharesForTraining ? " Google may use these chats to improve its products, and its human reviewers may read them, so don't share anything you want kept private." : ""}
+                  {" "}You can turn this off any time in Progress → Account.
                 </T>
                 <Button title="Allow and continue" onPress={() => void setConsent(true)} loading={consenting} />
                 {PRIVACY_URL ? <Button title="Read the privacy policy" variant="ghost" onPress={() => openUrl(PRIVACY_URL)} /> : null}

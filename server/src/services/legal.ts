@@ -1,4 +1,5 @@
 import { config } from "../config";
+import { coachSharesForTraining, getCoach } from "./coach";
 import { photoEnabled, providerLabel, sharesForTraining } from "./photo";
 
 /**
@@ -7,7 +8,7 @@ import { photoEnabled, providerLabel, sharesForTraining } from "./photo";
  * Have them reviewed by a lawyer before launch.
  */
 
-const UPDATED = "7 December 2026";
+const UPDATED = "12 December 2026";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -55,8 +56,13 @@ export function privacyPage() {
     } We ask for your permission before the first photo, and you can withdraw it at any time in Progress → Account.</p>`
     : `<p>Photo food logging is currently turned off. If we turn it on, the app will ask for your permission before any photo is sent, and this policy will be updated first.</p>`;
 
-  const coachSection = config.coachProvider === "anthropic"
-    ? `<p>If you use the AI coach, your messages, your name, and a summary of your profile and recent logs (targets, food, training, weight, steps, sleep and check-ins) are sent to <strong>Anthropic</strong>, which runs the Claude AI model, to write the coach's replies. Your email address and password are not sent. The app asks for your permission before the coach reads your data, and you can withdraw it at any time in Progress → Account.</p>`
+  const coach = getCoach();
+  const coachSection = coach.sharedWith
+    ? `<p>If you use the AI coach, your messages, your name, and a summary of your profile and recent logs (targets, food, training, weight, steps, sleep and check-ins) are sent to <strong>${esc(coach.sharedWith)}</strong>, to write the coach's replies. Your email address and password are not sent.${
+        coachSharesForTraining()
+          ? ` <strong>Google may use these chats and data to improve its products</strong>, and human reviewers at Google may read them. The app tells you this before you start.`
+          : ""
+      } The app asks for your permission before the coach reads your data, and you can withdraw it at any time in Progress → Account. If the AI service is busy, the coach answers from your data on our own server instead.</p>`
     : `<p>The AI coach currently writes its answers on our own server from your data; nothing is sent to an outside AI company. If we switch to an outside AI provider, the app will ask for your permission first and this policy will be updated.</p>`;
 
   return page("Privacy policy", `

@@ -59,7 +59,22 @@ in `server/.data` (no install needed). To use something else, set `MONGODB_URI`:
 
 ## AI coach
 
-`COACH_PROVIDER=mock` gives rule-based answers from the user's data, at no cost. To turn on Claude:
+`COACH_PROVIDER=mock` gives rule-based answers from the user's data, at no cost.
+
+**Free AI coach (Google Gemini).** Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then:
+
+```
+COACH_PROVIDER=gemini
+GEMINI_API_KEY=...          # the same key photo logging uses
+COACH_GEMINI_MODEL=         # optional; empty = GEMINI_MODEL
+COACH_DAILY_LIMIT=30        # messages per user per 24 hours
+```
+
+The free tier has per-minute and per-day limits. When Google refuses a request, the coach answers from the
+user's data with the rule-based coach instead of failing. On the free tier Google may use the chats to improve
+its products; the app says so before the user turns the coach on, and so does the privacy policy.
+
+**Claude (paid).**
 
 ```
 COACH_PROVIDER=anthropic
@@ -122,8 +137,10 @@ Food values are estimates from IFCT 2017 and USDA. Verify against the official I
 
 ## Known limits (MVP)
 
-- **Steps:** automatic on iPhone (last 7 days from the motion sensor). Android requires manual entry
-  until a development build adds Health Connect.
-- **Apple Health / Health Connect, App Store builds:** need an EAS development build and an Apple
-  Developer account.
+- **Steps, sleep and resting heart rate:** synced from Health Connect (Android) and Apple Health (iPhone) in
+  installed builds (APK, TestFlight, App Store). In Expo Go, health sync is off; iPhone still counts steps
+  from its motion sensor, and Android needs manual entry.
+- **iPhone builds:** need an Apple Developer account. Without one, use Expo Go.
+- **Free hosting:** on Render's free plan the server pings itself every 10 minutes so it doesn't sleep
+  (one always-on service fits in Render's 750 free hours a month).
 - **Not built yet:** form-check video analysis, Hindi UI, payments.

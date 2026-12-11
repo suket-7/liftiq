@@ -7,7 +7,8 @@ export const config = {
   port: Number(process.env.PORT ?? 4000),
   mongoUri: process.env.MONGODB_URI?.trim() || "",
   jwtSecret: process.env.JWT_SECRET?.trim() || "dev-only-secret-change-me",
-  coachProvider: (process.env.COACH_PROVIDER || "mock") as "mock" | "anthropic",
+  /** "gemini" (free key from Google AI Studio), "anthropic" (paid) or "mock" (rule-based, no key). */
+  coachProvider: (process.env.COACH_PROVIDER?.trim() || "mock") as "mock" | "gemini" | "anthropic",
   anthropicKey: process.env.ANTHROPIC_API_KEY?.trim() || "",
   coachModel: process.env.COACH_MODEL?.trim() || "claude-opus-5-5",
   /** AI coach messages per user per 24 hours (the free mock coach is not limited). */
@@ -18,7 +19,9 @@ export const config = {
   photoProvider: (process.env.PHOTO_PROVIDER?.trim() || "gemini") as "gemini" | "anthropic" | "off",
   geminiKey: process.env.GEMINI_API_KEY?.trim() || "",
   geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash",
-  /** Free tier: Google may use photos to improve its products. Set to false once billing is on. */
+  /** Gemini model for the coach. Defaults to the photo model; a "flash-lite" model has higher free limits. */
+  coachGeminiModel: process.env.COACH_GEMINI_MODEL?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash",
+  /** Free tier: Google may use photos and coach chats to improve its products. Set to false once billing is on. */
   geminiFreeTier: (process.env.GEMINI_FREE_TIER ?? "true").trim() !== "false",
   photoClaudeModel: process.env.PHOTO_CLAUDE_MODEL?.trim() || "claude-opus-5-5",
   photoDailyLimit: Number(process.env.PHOTO_DAILY_LIMIT ?? 20),
@@ -47,6 +50,7 @@ if (isProd) {
   if (!config.resendKey && !(config.smtpUser && config.smtpPass)) problems.push("RESEND_API_KEY or SMTP_USER/SMTP_PASS must be set so password-reset emails can be sent");
   if (!config.supportEmail) problems.push("SUPPORT_EMAIL must be set: the privacy policy and terms pages list it as the contact address");
   if (!config.operatorName) problems.push("OPERATOR_NAME must be set: the privacy policy and terms pages name who runs LiftIQ");
+  if (config.coachProvider === "gemini" && !config.geminiKey) problems.push("GEMINI_API_KEY must be set when COACH_PROVIDER=gemini");
   if (config.coachProvider === "anthropic" && !config.anthropicKey) problems.push("ANTHROPIC_API_KEY must be set when COACH_PROVIDER=anthropic");
   if (problems.length) {
     console.error(`[config] Not starting in production:\n - ${problems.join("\n - ")}`);

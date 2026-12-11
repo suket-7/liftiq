@@ -4,7 +4,7 @@ import { config } from "../config";
 import { auth, dateSchema, HttpError, me, parse } from "../http";
 import { CoachMessage, CoachUse, RecoveryLog, StepLog, WaterLog, WeightLog } from "../models";
 import { waterGoalFor } from "./habits";
-import { getCoach } from "../services/coach";
+import { coachSharesForTraining, getCoach } from "../services/coach";
 import { addDays, dateParam } from "../services/dates";
 import { buildInsights } from "../services/insights";
 import { buildSnapshot, nextWorkout, readinessFor, targetsFor, weightData } from "../services/snapshot";
@@ -90,7 +90,8 @@ r.get("/dashboard", async (req, res) => {
 // ---------- AI coach ----------
 r.get("/coach/messages", async (req, res) => {
   const msgs = await CoachMessage.find({ user: me(req)._id }).sort({ createdAt: -1 }).limit(50).lean();
-  res.json({ messages: msgs.reverse(), provider: getCoach().name });
+  const coach = getCoach();
+  res.json({ messages: msgs.reverse(), provider: coach.name, sharedWith: coach.sharedWith, sharesForTraining: coachSharesForTraining() });
 });
 
 r.post("/coach/messages", async (req, res) => {
