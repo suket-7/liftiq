@@ -10,6 +10,13 @@ import { colors } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 import { newClientId, send } from "@/lib/outbox";
 
+/** Where a food's numbers come from, in plain words. */
+function sourceText(f: Food) {
+  if (f.source === "seed") return `Estimated from India's food tables (IFCT 2017) and USDA data${f.verified ? ", checked by our reviewers" : ""}.`;
+  if (f.source === "openfoodfacts") return `From the product's label, via Open Food Facts (a public database)${f.verified ? ", checked by our reviewers" : ""}.`;
+  return f.communityAdded ? "Typed in from the label by a LiftIQ user." : "Added by you.";
+}
+
 export default function AddFood() {
   const toast = useToast();
   const params = useLocalSearchParams<{ meal?: Meal; date?: string; foodId?: string }>();
@@ -136,6 +143,10 @@ export default function AddFood() {
           ) : null}
         </Row>
         {selected.brand ? <T variant="small">{selected.brand}</T> : null}
+        <Row style={{ gap: 6 }}>
+          <Ionicons name="information-circle-outline" size={14} color={colors.faint} />
+          <T variant="small" color={colors.faint} style={{ flex: 1 }}>{sourceText(selected)}</T>
+        </Row>
         {selected.communityAdded ? (
           <>
             <T variant="small" color={colors.warn}>Added by another user and not verified. Check it against the packet.</T>
