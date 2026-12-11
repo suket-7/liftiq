@@ -1,8 +1,15 @@
 export const colors = {
-  bg: "#0B0F14",
-  card: "#141A22",
-  cardAlt: "#1B232E",
-  border: "#253041",
+  bg: "#080B10",
+  /** Frosted-glass cards: see-through, so the soft coloured light behind each screen shows through. */
+  card: "rgba(24, 32, 44, 0.58)",
+  /** Fields, chips and rows inside a card: a light wash over the glass. */
+  cardAlt: "rgba(255, 255, 255, 0.06)",
+  border: "rgba(255, 255, 255, 0.09)",
+  /** The lit top edge of a glass card. */
+  highlight: "rgba(255, 255, 255, 0.16)",
+  /** Solid panels that sit over other content (tab bar, sheets, dialogs, input bars), so nothing shows through. */
+  surface: "#111720",
+  surfaceBorder: "#222C3A",
   text: "#E8EEF5",
   muted: "#8B97A6",
   faint: "#5A6676",
@@ -13,7 +20,7 @@ export const colors = {
   /** Text on top of the green primary color. */
   onPrimary: "#05210F",
   /** Dims the screen behind sheets and dialogs. */
-  overlay: "rgba(0, 0, 0, 0.6)",
+  overlay: "rgba(3, 6, 10, 0.55)",
   accent: "#60A5FA",
   warn: "#FBBF24",
   danger: "#F87171",

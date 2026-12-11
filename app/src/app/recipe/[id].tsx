@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, FlatList, Modal, Pressable, TextInput, View } from "react-native";
-import { Button, Card, CardHeader, Chips, EmptyState, IconButton, Input, Loading, Row, Screen, T } from "@/components/ui";
+import { Alert, FlatList, Modal, TextInput, View } from "react-native";
+import { Button, Card, CardHeader, Chips, EmptyState, IconButton, Input, Loading, Row, Screen, T, Tap } from "@/components/ui";
 import { api, type Food, type Nutrients } from "@/lib/api";
 import { colors, section } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
@@ -187,11 +187,11 @@ function IngredientPicker({ visible, onClose, onPick }: { visible: boolean; onCl
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={q ? <EmptyState icon="search" title="No match" text="Try another name." /> : undefined}
           renderItem={({ item }) => (
-            <Pressable onPress={() => onPick(item)} accessibilityRole="button" accessibilityLabel={`Add ${item.name}`}
+            <Tap onPress={() => onPick(item)} accessibilityRole="button" accessibilityLabel={`Add ${item.name}`}
               style={({ pressed }) => ({ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border, opacity: pressed ? 0.6 : 1 })}>
               <T numberOfLines={1}>{item.name}</T>
               <T variant="small">{Math.round(item.per100g.kcal)} kcal · {Math.round(item.per100g.protein)} g protein per 100 g</T>
-            </Pressable>
+            </Tap>
           )}
         />
       </View>

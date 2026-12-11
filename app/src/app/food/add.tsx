@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, View } from "react-native";
-import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, SectionHeader, Sheet, Skeleton, T } from "@/components/ui";
+import { Alert, View } from "react-native";
+import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, SectionHeader, Sheet, Skeleton, T, Tap } from "@/components/ui";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api, ApiError, type Food, type Meal, type Nutrients } from "@/lib/api";
 import { localDate } from "@/lib/date";
@@ -125,7 +125,7 @@ export default function AddFood() {
   if (selected) {
     return (
       <Screen>
-        <Pressable onPress={() => setSelected(null)} accessibilityRole="button" accessibilityLabel="Back to search" hitSlop={8}><Row><Ionicons name="chevron-back" size={18} color={colors.accent} /><T color={colors.accent}>Back to search</T></Row></Pressable>
+        <Tap onPress={() => setSelected(null)} accessibilityRole="button" accessibilityLabel="Back to search" hitSlop={8}><Row><Ionicons name="chevron-back" size={18} color={colors.accent} /><T color={colors.accent}>Back to search</T></Row></Tap>
         <Row style={{ gap: 8, flexWrap: "wrap" }}>
           <T variant="h2">{selected.name}</T>
           {selected.verified ? (
@@ -183,12 +183,12 @@ export default function AddFood() {
         <View style={{ flex: 1 }}>
           <Input placeholder="Search: roti, dal, paneer, biryani..." value={q} onChangeText={setQ} autoFocus />
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Scan a barcode" onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+        <Tap accessibilityRole="button" accessibilityLabel="Scan a barcode" onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
           <Ionicons name="barcode-outline" size={26} color={colors.onPrimary} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+        </Tap>
+        <Tap accessibilityRole="button" accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
           <Ionicons name="camera-outline" size={26} color={colors.onPrimary} />
-        </Pressable>
+        </Tap>
       </Row>
       <Chips options={[{ label: "Matches my diet", value: "diet" }, { label: "All foods", value: "all" }]} value={dietOnly ? "diet" : "all"} onChange={(v) => setDietOnly(v === "diet")} />
 
@@ -212,10 +212,10 @@ export default function AddFood() {
           <SectionHeader title="My recipes" icon="book" action={{ title: "New", icon: "add", onPress: () => router.push("/recipe/new") }} />
           {recipes.length ? recipes.map((rec) => (
             <Row key={rec._id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-              <Pressable style={{ flex: 1 }} onPress={() => void openRecipe(rec)} accessibilityRole="button" accessibilityLabel={`${rec.name}, ${rec.perServing?.kcal ?? 0} calories per ${rec.servingLabel}`}>
+              <Tap style={{ flex: 1 }} onPress={() => void openRecipe(rec)} accessibilityRole="button" accessibilityLabel={`${rec.name}, ${rec.perServing?.kcal ?? 0} calories per ${rec.servingLabel}`}>
                 <T style={{ fontWeight: "600" }} numberOfLines={1}>{rec.name}</T>
                 <T variant="small" numberOfLines={1}>{rec.perServing ? `per ${rec.servingLabel?.replace(/^1 /, "")} · ${rec.perServing.kcal} kcal · ${rec.perServing.protein} g protein` : "No nutrition yet"}</T>
-              </Pressable>
+              </Tap>
               <IconButton icon="create-outline" label={`Edit ${rec.name}`} color={colors.muted} size={18} onPress={() => router.push(`/recipe/${rec._id}`)} />
             </Row>
           )) : <T variant="small">Build a home recipe once, like your rajma or dal, and log it by the katori.</T>}
@@ -242,13 +242,13 @@ function FoodRow({ food, onPress }: { food: Food; onPress: () => void }) {
   const s = food.servings[0];
   const kcal = s && s.label !== "grams" ? Math.round((food.per100g.kcal * s.grams) / 100) : Math.round(food.per100g.kcal);
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${food.name}${food.brand ? `, ${food.brand}` : ""}, ${kcal} calories`} style={({ pressed }) => ({ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border, opacity: pressed ? 0.6 : 1 })}>
+    <Tap onPress={onPress} accessibilityRole="button" accessibilityLabel={`${food.name}${food.brand ? `, ${food.brand}` : ""}, ${kcal} calories`} style={({ pressed }) => ({ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border, opacity: pressed ? 0.6 : 1 })}>
       <Row style={{ justifyContent: "space-between" }}>
         <T style={{ flex: 1 }} numberOfLines={1}>{food.name}{food.brand ? ` · ${food.brand}` : ""}</T>
         <T variant="small" color={colors.text}>{kcal} kcal</T>
       </Row>
       <T variant="small">{s && s.label !== "grams" ? `per ${s.label}` : "per 100 g"} · {Math.round(((s && s.label !== "grams" ? s.grams : 100) * food.per100g.protein) / 100)} g protein</T>
-    </Pressable>
+    </Tap>
   );
 }
 

@@ -1,8 +1,8 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Button, Card, CardHeader, EmptyState, IconButton, Loading, Row, Screen, SectionHeader, T } from "@/components/ui";
+import { Button, Card, CardHeader, EmptyState, IconButton, Loading, Row, Screen, SectionHeader, T, Tap } from "@/components/ui";
 import { api, type Plan, type Routine, type Workout } from "@/lib/api";
 import { useExercises } from "@/lib/exercises";
 import { localDate, prettyDate } from "@/lib/date";
@@ -113,7 +113,7 @@ export default function Train() {
       {history.data?.workouts.length ? (
         <Card>
           {history.data.workouts.map((w, i) => (
-            <Pressable
+            <Tap
               key={w._id}
               onPress={() => router.push(`/workout/${w._id}`)}
               accessibilityRole="button"
@@ -128,7 +128,7 @@ export default function Train() {
               <T variant="small">
                 {w.exerciseCount} exercises · {w.setCount} sets · {w.volumeKg.toLocaleString()} kg{minutes(w) != null ? ` · ${minutes(w)} min` : ""}
               </T>
-            </Pressable>
+            </Tap>
           ))}
         </Card>
       ) : (

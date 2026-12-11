@@ -1,10 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Animated, Easing, Modal, Pressable, TextInput, Vibration, View } from "react-native";
+import { Alert, Animated, Easing, Modal, TextInput, Vibration, View } from "react-native";
 import { ExerciseFigure } from "@/components/ExerciseFigure";
 import { ExercisePicker, ExerciseSheet } from "@/components/ExercisePicker";
-import { Button, Card, EmptyState, IconButton, Input, ListRow, Loading, Row, Screen, Sheet, T } from "@/components/ui";
+import { Button, Card, EmptyState, IconButton, Input, ListRow, Loading, Row, Screen, Sheet, T, Tap } from "@/components/ui";
 import { api, ApiError, type Exercise, type Plan, type Workout, type WorkoutExercise, type WorkoutSet } from "@/lib/api";
 import { localDate, prettyDate } from "@/lib/date";
 import { targetsText } from "@/lib/exercises";
@@ -301,7 +301,7 @@ export default function WorkoutScreen() {
       ) : null}
       <Screen>
         {error ? <T color={colors.danger}>{error}</T> : null}
-        {!finished ? <T variant="small">Enter what you actually lifted, set RIR (reps you had left in the tank), then tick ✓.</T> : null}
+        {!finished ? <T variant="small">Enter what you actually lifted, tap RIR to set how many reps you had left in the tank, then tick ✓. Tap an exercise to see how to do it; long-press a set number to remove that set.</T> : null}
         {!workout.exercises.length && !finished ? (
           <Card><EmptyState icon="barbell-outline" title="No exercises yet" text="Add your first exercise to start logging sets." action={{ title: "Add exercise", icon: "add", onPress: () => setPicker(true) }} /></Card>
         ) : null}
@@ -316,7 +316,7 @@ export default function WorkoutScreen() {
                 </Row>
               ) : null}
               <Row style={{ justifyContent: "space-between" }}>
-                <Pressable
+                <Tap
                   onPress={() => ex && setDetails(ex)} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}
                   accessibilityRole="button" accessibilityLabel={`${ex?.name ?? "Exercise"}. Shows how to do it.`}
                 >
@@ -326,7 +326,7 @@ export default function WorkoutScreen() {
                     {ex ? <T variant="small" color={colors.primary} numberOfLines={1}>{targetsText(ex)}</T> : null}
                     {e.repMin ? <T variant="small">Target {e.repMin}-{e.repMax} reps</T> : null}
                   </View>
-                </Pressable>
+                </Tap>
                 <IconButton icon="ellipsis-horizontal" label={`More for ${ex?.name ?? "exercise"}`} onPress={() => setMenuFor(ei)} color={colors.muted} size={20} style={{ backgroundColor: colors.cardAlt }} />
               </Row>
               {!finished && last[e.exerciseId] ? (
@@ -337,12 +337,12 @@ export default function WorkoutScreen() {
                 </View>
               ) : null}
               {userNotes[e.exerciseId] ? (
-                <Pressable onPress={() => setNoteFor(ei)} accessibilityRole="button" accessibilityLabel={`Your note: ${userNotes[e.exerciseId]}. Tap to edit.`}>
+                <Tap onPress={() => setNoteFor(ei)} accessibilityRole="button" accessibilityLabel={`Your note: ${userNotes[e.exerciseId]}. Tap to edit.`}>
                   <Row style={{ gap: 6, alignItems: "flex-start" }}>
                     <Ionicons name="pin" size={13} color={colors.warn} style={{ marginTop: 2 }} />
                     <T variant="small" color={colors.text} style={{ flex: 1 }}>{userNotes[e.exerciseId]}</T>
                   </Row>
-                </Pressable>
+                </Tap>
               ) : null}
               {notes.get(e.exerciseId) ? <T variant="small" color={colors.accent}>{notes.get(e.exerciseId)}</T> : null}
               <Row style={{ paddingTop: 4 }}>
@@ -356,12 +356,12 @@ export default function WorkoutScreen() {
                 const number = s.warmup ? "W" : String(e.sets.slice(0, si + 1).filter((x) => !x.warmup).length);
                 return (
                 <Row key={si} style={{ opacity: s.warmup ? 0.7 : s.done ? 1 : 0.85 }}>
-                  <Pressable style={{ width: 28 }} onLongPress={() => !finished && removeSet(ei, si)} accessibilityLabel={`${s.warmup ? "Warm-up set" : `Set ${number}`}${finished ? "" : ". Long-press to remove"}`}>
+                  <Tap style={{ width: 28 }} onLongPress={() => !finished && removeSet(ei, si)} accessibilityLabel={`${s.warmup ? "Warm-up set" : `Set ${number}`}${finished ? "" : ". Long-press to remove"}`}>
                     <T color={s.warmup ? colors.warn : s.done ? colors.primary : colors.muted} style={{ fontWeight: "700" }}>{number}</T>
-                  </Pressable>
+                  </Tap>
                   <NumberBox value={s.weight} onChange={(v) => setField(ei, si, { weight: v })} decimal editable={!finished} />
                   <NumberBox value={s.reps} onChange={(v) => setField(ei, si, { reps: Math.round(v) })} editable={!finished} />
-                  <Pressable
+                  <Tap
                     disabled={finished}
                     accessibilityRole="button"
                     accessibilityLabel={`Reps in reserve: ${s.rir ?? "not set"}. Tap to change.`}
@@ -369,7 +369,7 @@ export default function WorkoutScreen() {
                     style={{ width: 52, height: 42, borderRadius: 10, backgroundColor: colors.cardAlt, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border }}
                   >
                     <T>{s.rir ?? "–"}</T>
-                  </Pressable>
+                  </Tap>
                   <SetCheck done={!!s.done} disabled={finished} onPress={() => toggleDone(ei, si)} label={`${s.warmup ? "Warm-up" : `Set ${number}`}: ${s.weight} kilograms for ${s.reps} reps`} />
                 </Row>
                 );
@@ -448,11 +448,11 @@ function SetCheck({ done, disabled, onPress, label }: { done: boolean; disabled:
     Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 14 }).start();
   }, [done, reduced, scale]);
   return (
-    <Pressable disabled={disabled} onPress={onPress} hitSlop={6} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled }} accessibilityLabel={label}>
+    <Tap disabled={disabled} onPress={onPress} hitSlop={6} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled }} accessibilityLabel={label}>
       <Animated.View style={{ width: 42, height: 42, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: done ? colors.primary : colors.cardAlt, borderWidth: 1, borderColor: done ? colors.primary : colors.border, transform: [{ scale }] }}>
         <Ionicons name="checkmark" size={22} color={done ? colors.onPrimary : colors.faint} />
       </Animated.View>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -477,7 +477,7 @@ function Celebration({ result, onClose }: { result: { prs: Pr[]; sets: number } 
   return (
     <Modal transparent visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: colors.overlay, alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <View style={{ width: "100%", backgroundColor: colors.card, borderRadius: 24, borderWidth: 1, borderColor: colors.border, padding: 24, gap: 12, alignItems: "center" }} accessibilityViewIsModal>
+        <View style={{ width: "100%", backgroundColor: colors.surface, borderRadius: 28, borderWidth: 1, borderColor: colors.surfaceBorder, borderTopColor: colors.highlight, padding: 24, gap: 12, alignItems: "center" }} accessibilityViewIsModal>
           <Animated.View style={{ width: 96, height: 96, borderRadius: 48, backgroundColor: colors.primarySoft, alignItems: "center", justifyContent: "center", transform: [{ scale: pop }, { rotate: pop.interpolate({ inputRange: [0, 1], outputRange: ["-20deg", "0deg"] }) }] }}>
             <T style={{ fontSize: 48, lineHeight: 58 }}>{pr ? "🏆" : "💪"}</T>
           </Animated.View>

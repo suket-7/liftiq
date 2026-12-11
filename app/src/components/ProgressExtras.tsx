@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Image, Pressable, View } from "react-native";
-import { Button, Card, CardHeader, Chips, Row, T } from "@/components/ui";
+import { Image, View } from "react-native";
+import { Button, Card, CardHeader, Chips, Row, T, Tap } from "@/components/ui";
 import { prettyDate } from "@/lib/date";
 import { MUSCLE_LABEL } from "@/lib/exercises";
 import { listPhotos, photosSupported, photoUri, type ProgressPhoto } from "@/lib/photos";
@@ -99,10 +99,10 @@ export function PhotosCard() {
           {Array.from({ length: Math.max(0, 3 - photos.length) }, (_, i) => <View key={i} style={{ flex: 1 }} />)}
         </Row>
       ) : (
-        <Pressable onPress={() => router.push("/photos")} style={{ padding: 16, borderRadius: 12, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border, alignItems: "center", gap: 6 }}>
+        <Tap onPress={() => router.push("/photos")} style={{ padding: 16, borderRadius: 12, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border, alignItems: "center", gap: 6 }}>
           <Ionicons name="camera-outline" size={24} color={colors.muted} />
           <T variant="small">Take a front, side and back photo every few weeks</T>
-        </Pressable>
+        </Tap>
       )}
     </Card>
   );

@@ -1,9 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Image, Modal, Pressable, useWindowDimensions, View } from "react-native";
+import { Alert, Image, Modal, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, Card, CardHeader, Chips, EmptyState, IconButton, Row, Screen, T } from "@/components/ui";
+import { Button, Card, CardHeader, Chips, EmptyState, IconButton, Row, Screen, T, Tap } from "@/components/ui";
 import { localDate, prettyDate } from "@/lib/date";
 import { haptic } from "@/lib/haptics";
 import { addPhoto, listPhotos, photosSupported, photoUri, removePhoto, type Pose, type ProgressPhoto } from "@/lib/photos";
@@ -100,11 +100,11 @@ export default function Photos() {
               {list.map((p) => {
                 const on = picked.includes(p.id);
                 return (
-                  <Pressable key={p.id} onPress={() => onTap(p)} onLongPress={() => remove(p)}
+                  <Tap key={p.id} onPress={() => onTap(p)} onLongPress={() => remove(p)}
                     accessibilityRole="button" accessibilityLabel={`${p.pose} photo from ${prettyDate(p.date)}${comparing ? (on ? ", selected" : ", tap to select") : ""}`}>
                     <Image source={{ uri: photoUri(p) }} style={{ width: cell, height: cell * (4 / 3), borderRadius: 12, backgroundColor: colors.cardAlt, borderWidth: on ? 3 : 0, borderColor: colors.primary }} />
                     <T variant="small" style={{ textTransform: "capitalize", marginTop: 2 }}>{p.pose}</T>
-                  </Pressable>
+                  </Tap>
                 );
               })}
             </Row>

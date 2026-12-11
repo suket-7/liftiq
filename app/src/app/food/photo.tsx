@@ -3,8 +3,8 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, TextInput, View } from "react-native";
-import { Button, Card, Chips, Loading, Row, Screen, T } from "@/components/ui";
+import { ActivityIndicator, Alert, Image, TextInput, View } from "react-native";
+import { Button, Card, Chips, Loading, Row, Screen, T, Tap } from "@/components/ui";
 import { api, type Meal, type PhotoItem, type PhotoStatus, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { localDate } from "@/lib/date";
@@ -166,7 +166,7 @@ export default function PhotoLog() {
             return (
               <Card key={i} style={{ opacity: r.include ? 1 : 0.5 }}>
                 <Row style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-                  <Pressable onPress={() => update(i, { include: !r.include })} hitSlop={8} style={{ flexDirection: "row", gap: 10, flex: 1 }} accessibilityRole="checkbox" accessibilityState={{ checked: r.include }}>
+                  <Tap onPress={() => update(i, { include: !r.include })} hitSlop={8} style={{ flexDirection: "row", gap: 10, flex: 1 }} accessibilityRole="checkbox" accessibilityState={{ checked: r.include }}>
                     <Ionicons name={r.include ? "checkbox" : "square-outline"} size={24} color={r.include ? colors.primary : colors.muted} />
                     <View style={{ flex: 1, gap: 2 }}>
                       <T variant="h3">{r.item.name}</T>
@@ -175,7 +175,7 @@ export default function PhotoLog() {
                         {r.item.confidence === "low" ? " · not sure, please check" : ""}
                       </T>
                     </View>
-                  </Pressable>
+                  </Tap>
                   <Row style={{ gap: 4 }}>
                     <TextInput
                       value={r.grams}

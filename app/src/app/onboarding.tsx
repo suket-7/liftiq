@@ -1,8 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable } from "react-native";
-import { Button, Card, CardHeader, Chips, Input, Loading, Screen, T } from "@/components/ui";
+import { Button, Card, CardHeader, Chips, Input, Loading, Screen, T, Tap } from "@/components/ui";
 import { api, type Profile, type User } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import type { ProgramInfo } from "./programs";
@@ -124,10 +123,10 @@ function OnboardingForm({ user }: { user: User }) {
         <Card>
           <CardHeader icon="medkit" color={colors.danger} title="Health notice" />
           <T variant="small">{HEALTH_NOTICE}</T>
-          <Pressable onPress={() => setAccepted((a) => !a)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
+          <Tap onPress={() => setAccepted((a) => !a)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
             <Ionicons name={accepted ? "checkbox" : "square-outline"} size={24} color={accepted ? colors.primary : colors.muted} />
             <T style={{ flex: 1 }}>I understand and I&apos;m at least 18 years old</T>
-          </Pressable>
+          </Tap>
         </Card>
       ) : null}
 

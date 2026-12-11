@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
-import { FlatList, Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
-import { Button, Chips, EmptyState, IconButton, Input, Row, Sheet, Skeleton, T } from "@/components/ui";
+import { FlatList, Modal, ScrollView, useWindowDimensions, View } from "react-native";
+import { Button, Chips, EmptyState, IconButton, Input, Row, Sheet, Skeleton, T, Tap } from "@/components/ui";
 import { ExerciseFigure } from "@/components/ExerciseFigure";
 import type { Exercise } from "@/lib/api";
 import { motionFor } from "@/lib/exerciseMotion";
@@ -139,7 +139,7 @@ export function ExerciseList({ onPick, pickLabel = "Add to workout", header }: {
                 : <EmptyState icon="search" title="No exercises match" text="Try another name or clear the filters." />
         }
         renderItem={({ item }) => (
-          <Pressable
+          <Tap
             onPress={() => { haptic.tap(); if (onPick) onPick(item); else setDetails(item); }}
             accessibilityRole="button"
             accessibilityLabel={`${item.name}. ${targetsText(item)}. ${onPick ? pickLabel : "Show details"}`}
@@ -158,7 +158,7 @@ export function ExerciseList({ onPick, pickLabel = "Add to workout", header }: {
               color={isFavorite(item.id) ? colors.warn : colors.muted} size={22}
               onPress={() => void toggle(item.id)}
             />
-          </Pressable>
+          </Tap>
         )}
       />
       <ExerciseSheet

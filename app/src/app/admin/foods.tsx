@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
-import { Button, Card, CardHeader, Chips, EmptyState, Input, Loading, Row, Screen, Sheet, T } from "@/components/ui";
+import { ScrollView, useWindowDimensions, View } from "react-native";
+import { Button, Card, CardHeader, Chips, EmptyState, Input, Loading, Row, Screen, Sheet, T, Tap } from "@/components/ui";
 import { api, type Food, type Nutrients } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { colors } from "@/lib/theme";
@@ -47,7 +47,7 @@ export default function FoodReview() {
       {data.foods.length ? (
         <Card>
           {data.foods.map((f, i) => (
-            <Pressable key={f._id} onPress={() => setEditing(f._id)} accessibilityRole="button" accessibilityLabel={`Review ${f.name}`}
+            <Tap key={f._id} onPress={() => setEditing(f._id)} accessibilityRole="button" accessibilityLabel={`Review ${f.name}`}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border, opacity: pressed ? 0.6 : 1 })}>
               <Ionicons name={f.verified ? "checkmark-circle" : "ellipse-outline"} size={18} color={f.verified ? colors.primary : colors.faint} />
               <View style={{ flex: 1 }}>
@@ -56,7 +56,7 @@ export default function FoodReview() {
               </View>
               {f.openReports ? <T variant="small" color={colors.warn} style={{ fontWeight: "700" }}>{f.openReports} report{f.openReports === 1 ? "" : "s"}</T> : null}
               <Ionicons name="chevron-forward" size={16} color={colors.faint} />
-            </Pressable>
+            </Tap>
           ))}
         </Card>
       ) : <Card><EmptyState icon="checkmark-done" title={filter === "reported" ? "No open reports" : "Nothing here"} /></Card>}

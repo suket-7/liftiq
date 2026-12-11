@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
-import { Bar, Button, Card, CardHeader, Chips, CountUp, IconButton, Input, Loading, Ring, Row, Screen, Sheet, Stepper, T } from "@/components/ui";
+import { Alert, View } from "react-native";
+import { Bar, Button, Card, CardHeader, Chips, CountUp, IconButton, Input, Loading, Ring, Row, Screen, Sheet, Stepper, T, Tap } from "@/components/ui";
 import { WaterCard } from "@/components/WaterCard";
 import { SyncStatus } from "@/components/SyncStatus";
 import { api, type FoodEntry, type Meal, type Nutrients, type Targets } from "@/lib/api";
@@ -70,10 +70,10 @@ export default function FoodTab() {
       <SyncStatus stale={stale} />
       <Row style={{ justifyContent: "space-between" }}>
         <IconButton icon="chevron-back" label="Previous day" onPress={() => setDate(shiftDate(date, -1))} />
-        <Pressable onPress={() => setDate(localDate())} disabled={isToday} accessibilityRole="button" accessibilityLabel={isToday ? `Showing today` : `Showing ${prettyDate(date)}. Tap to go to today.`}>
+        <Tap onPress={() => setDate(localDate())} disabled={isToday} accessibilityRole="button" accessibilityLabel={isToday ? `Showing today` : `Showing ${prettyDate(date)}. Tap to go to today.`}>
           <T variant="h3" style={{ textAlign: "center" }}>{prettyDate(date)}</T>
           {!isToday ? <T variant="small" color={colors.accent} style={{ textAlign: "center" }}>Back to today</T> : null}
-        </Pressable>
+        </Tap>
         <IconButton icon="chevron-forward" label="Next day" disabled={isToday} onPress={() => setDate(shiftDate(date, 1))} />
       </Row>
 
@@ -122,7 +122,7 @@ export default function FoodTab() {
                 </Row>
               } />
             {items.map((e) => (
-              <Pressable
+              <Tap
                 key={e._id}
                 onPress={() => { haptic.tap(); setEditing(e); }}
                 accessibilityRole="button"
@@ -135,7 +135,7 @@ export default function FoodTab() {
                   <Ionicons name="chevron-forward" size={14} color={colors.faint} />
                 </Row>
                 <T variant="small">{entryDetail(e)}</T>
-              </Pressable>
+              </Tap>
             ))}
             {waiting.map((p) => (
               <View key={p.id} style={{ paddingVertical: 8 }} accessible accessibilityLabel={`${p.foodName}, waiting to sync`}>

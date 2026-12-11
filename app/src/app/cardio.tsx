@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState, type ComponentProps } from "react";
-import { Alert, Pressable, View } from "react-native";
-import { Button, Card, CardHeader, Chips, EmptyState, IconButton, Input, Loading, Row, Screen, SectionHeader, Stepper, T } from "@/components/ui";
+import { Alert, View } from "react-native";
+import { Button, Card, CardHeader, Chips, EmptyState, IconButton, Input, Loading, Row, Screen, SectionHeader, Stepper, T, Tap } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { localDate, prettyDate } from "@/lib/date";
@@ -70,11 +70,11 @@ export default function Cardio() {
           {activities.map((x) => {
             const on = x.id === activity;
             return (
-              <Pressable key={x.id} onPress={() => { haptic.select(); setActivity(x.id); }} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={x.name}
+              <Tap key={x.id} onPress={() => { haptic.select(); setActivity(x.id); }} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={x.name}
                 style={{ flexBasis: "30%", flexGrow: 1, alignItems: "center", gap: 4, paddingVertical: 10, paddingHorizontal: 4, borderRadius: 14, borderWidth: 1, borderColor: on ? CARDIO : colors.border, backgroundColor: on ? CARDIO + "22" : colors.cardAlt }}>
                 <Ionicons name={x.icon as IconName} size={20} color={on ? CARDIO : colors.muted} />
                 <T variant="small" color={on ? colors.text : colors.muted} numberOfLines={1} style={{ fontWeight: on ? "700" : "500" }}>{x.name}</T>
-              </Pressable>
+              </Tap>
             );
           })}
         </View>

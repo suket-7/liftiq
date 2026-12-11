@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Animated, Easing, FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { Alert, Animated, Easing, FlatList, KeyboardAvoidingView, Platform, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, Card, Chips, FadeIn, T } from "@/components/ui";
+import { Backdrop, Button, Card, Chips, FadeIn, T, Tap } from "@/components/ui";
 import { api, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { openUrl, PRIVACY_URL } from "@/lib/legal";
@@ -97,6 +97,7 @@ export default function Coach() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
+      <Backdrop />
       <FlatList
         ref={list}
         data={messages}
@@ -135,7 +136,7 @@ export default function Coach() {
         )}
         ListFooterComponent={sending ? <Typing /> : undefined}
       />
-      {needsConsent ? null : <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: 12 + insets.bottom, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card }}>
+      {needsConsent ? null : <View style={{ flexDirection: "row", gap: 8, padding: 12, paddingBottom: 12 + insets.bottom, borderTopWidth: 1, borderTopColor: colors.highlight, backgroundColor: colors.surface }}>
         <TextInput
           value={text}
           onChangeText={setText}
@@ -145,9 +146,9 @@ export default function Coach() {
           multiline
           style={{ flex: 1, maxHeight: 120, minHeight: 44, backgroundColor: colors.cardAlt, borderRadius: 22, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, color: colors.text, fontSize: 16 }}
         />
-        <Pressable onPress={() => send(text)} disabled={!text.trim() || sending} accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: !text.trim() || sending }} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: text.trim() ? colors.primary : colors.cardAlt, alignItems: "center", justifyContent: "center", alignSelf: "flex-end" }}>
+        <Tap onPress={() => send(text)} disabled={!text.trim() || sending} accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: !text.trim() || sending }} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: text.trim() ? colors.primary : colors.cardAlt, alignItems: "center", justifyContent: "center", alignSelf: "flex-end" }}>
           <Ionicons name="arrow-up" size={22} color={text.trim() ? "#05210F" : colors.faint} />
-        </Pressable>
+        </Tap>
       </View>}
     </KeyboardAvoidingView>
   );
