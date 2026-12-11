@@ -344,3 +344,18 @@ const PhotoScanSchema = new Schema(
   },
 );
 export const PhotoScan = mongoose.model("PhotoScan", PhotoScanSchema);
+
+// ---------- Weekly review (one per user per Monday-to-Sunday week, written once and then kept) ----------
+const WeeklyReviewSchema = new Schema(
+  {
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    weekStart: { type: String, required: true }, // Monday, YYYY-MM-DD
+    stats: { type: Schema.Types.Mixed, required: true },
+    text: { type: String, required: true },
+    /** "mock" for the rule-based review; an AI review replaces it when the AI coach is on and allowed. */
+    provider: { type: String, required: true },
+  },
+  { timestamps: true },
+);
+WeeklyReviewSchema.index({ user: 1, weekStart: 1 }, { unique: true });
+export const WeeklyReview = mongoose.model("WeeklyReview", WeeklyReviewSchema);

@@ -4,11 +4,11 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Bar, Button, Card, CardHeader, CountUp, IconBadge, Loading, Ring, Row, Screen, T } from "@/components/ui";
+import { Bar, Button, Card, CardHeader, CountUp, IconBadge, Loading, Ring, Row, Screen, T, Tap } from "@/components/ui";
 import { WaterCard } from "@/components/WaterCard";
 import { SyncStatus } from "@/components/SyncStatus";
 import { remindersSupported } from "@/lib/reminders";
-import { api, type Insight, type Nutrients, type Plan, type Readiness, type Targets, type WeightPoint } from "@/lib/api";
+import { api, type Insight, type Nutrients, type Plan, type PlanStep, type Readiness, type Targets, type TodayPlan, type WeightPoint } from "@/lib/api";
 import { localDate } from "@/lib/date";
 import { syncSteps } from "@/lib/steps";
 import { isHealthConnected, lastHealthSync, syncHealth } from "@/lib/health";
@@ -26,8 +26,13 @@ interface Dashboard {
   weight: { latest: WeightPoint | null; weeklyRate: number | null };
   water?: { ml: number; goal: number };
   nextWorkout: Plan;
+  plan?: TodayPlan;
   insights: Insight[];
 }
+
+const STEP_COLOR: Record<PlanStep["id"], string> = {
+  train: section.train, rest: section.recovery, eat: section.food, sleep: section.recovery, move: section.today, checkin: section.recovery,
+};
 
 function greeting(hour: number) {
   if (hour < 5) return "Up late";
@@ -96,10 +101,14 @@ export default function Today() {
         <T variant="small">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</T>
         <T variant="h1">{greeting(new Date().getHours())}, {firstName}</T>
         {summary.data && summary.data.streaks.logging >= 2 ? (
-          <Row style={{ gap: 6, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: colors.warn + "1F", borderWidth: 1, borderColor: colors.warn + "44" }}>
-            <Ionicons name="flame" size={14} color={colors.warn} />
-            <T variant="small" color={colors.warn} style={{ fontWeight: "700" }}>{summary.data.streaks.logging}-day logging streak</T>
-          </Row>
+          <Tap onPress={() => router.push(`/share?kind=streak&days=${summary.data!.streaks.logging}&weeks=${summary.data!.streaks.workoutWeeks}`)} style={{ alignSelf: "flex-start" }}
+            accessibilityRole="button" accessibilityLabel={`${summary.data.streaks.logging}-day logging streak. Tap to share.`}>
+            <Row style={{ gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: colors.warn + "1F", borderWidth: 1, borderColor: colors.warn + "44" }}>
+              <Ionicons name="flame" size={14} color={colors.warn} />
+              <T variant="small" color={colors.warn} style={{ fontWeight: "700" }}>{summary.data.streaks.logging}-day logging streak</T>
+              <Ionicons name="share-social-outline" size={13} color={colors.warn} />
+            </Row>
+          </Tap>
         ) : null}
         <Row style={{ gap: 16, marginTop: 6 }}>
           <Ring value={r.score} max={100} size={100} stroke={10} color={tint}>
@@ -116,6 +125,42 @@ export default function Today() {
           <Button title="Log sleep & check-in (10 sec)" icon="moon" variant="secondary" onPress={() => router.push("/checkin")} />
         ) : null}
       </Card>
+
+      {/* Today's plan: what to do and why */}
+      {data.plan?.steps.length ? (
+        <Card tint={section.coach}>
+          <CardHeader icon="compass" color={section.coach} title="Your plan for today" subtitle={data.plan.headline} />
+          <View style={{ marginTop: 4 }}>
+            {data.plan.steps.map((s, i) => {
+              const open = s.id === "train" ? startWorkout
+                : s.id === "eat" ? () => router.push("/food/add")
+                : s.id === "checkin" || s.id === "sleep" ? () => router.push("/checkin")
+                : undefined;
+              const body = (
+                <Row style={{ alignItems: "flex-start", gap: 12, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
+                  <IconBadge icon={s.icon as Parameters<typeof IconBadge>[0]["icon"]} color={STEP_COLOR[s.id]} size={32} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T style={{ fontWeight: "700" }}>{s.title}</T>
+                    <T variant="small">{s.why}</T>
+                  </View>
+                  {open ? <Ionicons name="chevron-forward" size={16} color={colors.faint} style={{ marginTop: 8 }} /> : null}
+                </Row>
+              );
+              return open
+                ? <Tap key={s.id} onPress={open} scaleTo={0.98} accessibilityRole="button" accessibilityLabel={`${s.title}. ${s.why}`}>{body}</Tap>
+                : <View key={s.id} accessible accessibilityLabel={`${s.title}. ${s.why}`}>{body}</View>;
+            })}
+          </View>
+        </Card>
+      ) : null}
+
+      {/* Sunday to Tuesday: last week's review */}
+      {[0, 1, 2].includes(new Date().getDay()) ? (
+        <Card tint={section.coach} onPress={() => router.push("/review")} accessibilityLabel="Your weekly review is ready">
+          <CardHeader icon="sparkles" color={section.coach} title="Your weekly review is ready" subtitle="What went well, and your one change for next week"
+            right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
+        </Card>
+      ) : null}
 
       {/* Today's workout */}
       <Card>
@@ -135,7 +180,7 @@ export default function Today() {
 
       {/* Nutrition */}
       <Card onPress={() => router.push("/(tabs)/food")} accessibilityLabel={`${Math.abs(kcalLeft)} calories ${kcalLeft >= 0 ? "left" : "over"} today. Opens food log.`}>
-        <CardHeader icon="restaurant" color={section.food} title="Nutrition" subtitle={`Target ${t.kcal.toLocaleString()} kcal`}
+        <CardHeader icon="restaurant" color={section.food} title="Nutrition" subtitle={`Target ${t.kcal.toLocaleString()} kcal${t.dayType === "training" ? " · training day" : t.dayType === "rest" ? " · rest day" : ""}`}
           right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
         <Row style={{ gap: 16, marginTop: 4 }}>
           <Ring value={today.kcal} max={t.kcal} size={96} stroke={10} color={kcalLeft < -t.kcal * 0.05 ? colors.danger : section.food}>

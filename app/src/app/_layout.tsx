@@ -30,7 +30,7 @@ export default function RootLayout() {
           <Stack.Screen name="workout/[id]" options={{ title: "Workout", headerBackTitle: "Back" }} />
           <Stack.Screen name="food/add" options={{ title: "Add food", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="food/scan" options={{ title: "Scan barcode", presentation: "modal", animation: "slide_from_bottom" }} />
-          <Stack.Screen name="food/photo" options={{ title: "Log from photo", presentation: "modal", animation: "slide_from_bottom" }} />
+          <Stack.Screen name="food/photo" options={{ title: "AI food log", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="food/custom" options={{ title: "Add from label", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="checkin" options={{ title: "Morning check-in", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="coach" options={{ title: "AI Coach" }} />
@@ -45,6 +45,8 @@ export default function RootLayout() {
           <Stack.Screen name="recipe/[id]" options={{ title: "Recipe" }} />
           <Stack.Screen name="exercise/[id]" options={{ title: "Exercise" }} />
           <Stack.Screen name="measurements" options={{ title: "Body measurements" }} />
+          <Stack.Screen name="review" options={{ title: "Weekly review" }} />
+          <Stack.Screen name="share" options={{ title: "Share", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="photos" options={{ title: "Progress photos" }} />
           <Stack.Screen name="tour" options={{ headerShown: false, animation: "fade", gestureEnabled: false }} />
           <Stack.Screen name="routine/[id]" options={{ title: "Workout" }} />

@@ -49,9 +49,9 @@ function emailProvider() {
 
 export function privacyPage() {
   const photoSection = photoEnabled()
-    ? `<p>If you log a meal from a photo, the photo is sent to <strong>${esc(providerLabel())}</strong> to identify the food. Only the photo is sent: not your name, email, profile or logs. We do not store the photo; we keep only the food entries you choose to save.${
+    ? `<p>If you log a meal from a photo, or by typing or speaking what you ate, the photo or text is sent to <strong>${esc(providerLabel())}</strong> to identify the food. Only the photo or text is sent: not your name, email, profile or logs. We do not store the photo or text; we keep only the food entries you choose to save.${
       sharesForTraining()
-        ? ` <strong>Google may use these photos to improve its products</strong>, and human reviewers at Google may see them. The app tells you this before your first photo.`
+        ? ` <strong>Google may use these photos and descriptions to improve its products</strong>, and human reviewers at Google may see them. The app tells you this before you first use it.`
         : ""
     } We ask for your permission before the first photo, and you can withdraw it at any time in Progress → Account.</p>`
     : `<p>Photo food logging is currently turned off. If we turn it on, the app will ask for your permission before any photo is sent, and this policy will be updated first.</p>`;

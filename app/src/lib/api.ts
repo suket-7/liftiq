@@ -111,7 +111,13 @@ export interface Targets {
   bmr: number; formulaTdee: number; tdee: number; tdeeSource: "formula" | "adaptive";
   kcal: number; protein: number; carbs: number; fat: number; fiber: number;
   micros: Record<string, MicroTarget>; steps: number; sleepHours: number;
+  /** "training" once a workout is logged today, else "rest"; carbs move up or down by kcalShift. */
+  dayType?: "training" | "rest" | null; kcalShift?: number;
 }
+
+/** Today's plan: what to do and why, from the user's own data. */
+export interface PlanStep { id: "train" | "rest" | "eat" | "sleep" | "move" | "checkin"; icon: string; title: string; why: string }
+export interface TodayPlan { headline: string; steps: PlanStep[] }
 
 export interface ReadinessComponent { score: number; weight: number; detail: string; missing: boolean }
 export interface MuscleStatus { muscle: string; status: "ready" | "recovering" | "fatigued"; fatigue: number; lastTrained: string | null }

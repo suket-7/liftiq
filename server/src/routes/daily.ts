@@ -7,7 +7,9 @@ import { waterGoalFor } from "./habits";
 import { coachSharesForTraining, getCoach } from "../services/coach";
 import { addDays, dateParam } from "../services/dates";
 import { buildInsights } from "../services/insights";
-import { buildSnapshot, nextWorkout, readinessFor, targetsFor, weightData } from "../services/snapshot";
+import { buildSnapshot, nextWorkout, programFor, readinessFor, targetsFor, weightData } from "../services/snapshot";
+import { getWeeklyReview } from "../services/review";
+import { buildTodayPlan } from "../services/today";
 
 const r = Router();
 r.use(auth);
@@ -83,8 +85,15 @@ r.get("/dashboard", async (req, res) => {
     water: { ml: water?.ml ?? 0, goal: waterGoalFor(me(req)) },
     weight: snap.weight,
     nextWorkout: plan,
+    plan: buildTodayPlan(snap, plan, me(req).profile?.trainingDaysPerWeek || programFor(me(req)).daysPerWeek),
     insights: buildInsights(snap).slice(0, 4),
   });
+});
+
+// ---------- Weekly review ----------
+r.get("/review/weekly", async (req, res) => {
+  const review = await getWeeklyReview(me(req), dateParam(req.query.date));
+  res.json({ review });
 });
 
 // ---------- AI coach ----------

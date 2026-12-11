@@ -1,3 +1,4 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Platform, ScrollView, useWindowDimensions, View } from "react-native";
@@ -177,6 +178,11 @@ export default function Progress() {
       </Card>
 
       <VolumeCard date={date} />
+
+      <Card tint={section.coach} onPress={() => router.push("/review")} accessibilityLabel="Weekly review: your week in numbers and the one change for next week">
+        <CardHeader icon="sparkles" color={section.coach} title="Weekly review" subtitle="Your week in numbers, and the one change for next week"
+          right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
+      </Card>
 
       <Card>
         <Row style={{ gap: 12 }}>

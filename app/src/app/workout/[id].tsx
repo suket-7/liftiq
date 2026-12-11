@@ -391,7 +391,8 @@ export default function WorkoutScreen() {
           </>
         )}
       </Screen>
-      <Celebration result={done} onClose={() => { setDone(null); router.back(); }} />
+      <Celebration result={done} onClose={() => { setDone(null); router.back(); }}
+        onShare={(p) => { setDone(null); router.replace(`/share?kind=pr&name=${encodeURIComponent(p.name)}&e1rm=${p.e1rm}&previous=${p.previous}`); }} />
       <ExercisePicker visible={picker} onPick={addExercise} onClose={() => setPicker(false)} />
       <ExerciseSheet exercise={details} onClose={() => setDetails(null)} />
       {menuFor != null && workout.exercises[menuFor] ? (() => {
@@ -457,7 +458,7 @@ function SetCheck({ done, disabled, onPress, label }: { done: boolean; disabled:
 }
 
 /** Shown when a workout is finished: a trophy for new records, otherwise a flexed arm. */
-function Celebration({ result, onClose }: { result: { prs: Pr[]; sets: number } | null; onClose: () => void }) {
+function Celebration({ result, onClose, onShare }: { result: { prs: Pr[]; sets: number } | null; onClose: () => void; onShare: (pr: Pr) => void }) {
   const reduced = useReducedMotion();
   const pop = useState(() => new Animated.Value(0))[0];
   const fade = useState(() => new Animated.Value(0))[0];
@@ -494,7 +495,8 @@ function Celebration({ result, onClose }: { result: { prs: Pr[]; sets: number } 
               {result.sets} sets logged.{pr ? " Estimated 1-rep max from your best set." : ""} Your recovery and next session are updated.
             </T>
           </Animated.View>
-          <Button title="Done" onPress={onClose} style={{ alignSelf: "stretch", marginTop: 4 }} />
+          {pr ? <Button title="Share my PR" icon="share-social" onPress={() => onShare(result.prs[0])} style={{ alignSelf: "stretch", marginTop: 4 }} /> : null}
+          <Button title="Done" variant={pr ? "secondary" : "primary"} onPress={onClose} style={{ alignSelf: "stretch", marginTop: pr ? 0 : 4 }} />
         </View>
       </View>
     </Modal>

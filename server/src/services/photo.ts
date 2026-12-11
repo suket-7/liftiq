@@ -36,13 +36,38 @@ export const photoEnabled = () =>
 /** True when the provider's terms let it use the photos to improve its own products. */
 export const sharesForTraining = () => config.photoProvider === "gemini" && config.geminiFreeTier;
 
+const TEXT_PROMPT = `You are a nutrition assistant for an Indian fitness app. The user describes what they ate, in English, Hindi, Hinglish or another Indian language, typed or dictated.
+List every distinct food and drink they mention.
+- Use common Indian names (e.g. "chapati", "dal tadka", "jeera rice", "masala chai"). Put the user's own words and Hindi/regional names in searchTerms.
+- Convert household amounts to grams: 1 roti/chapati ~40 g, 1 paratha ~80 g, 1 katori dal/sabzi/curd ~150 g, 1 bowl ~250 g, 1 plate rice ~200 g,
+  1 cup chai ~150 ml, 1 glass ~250 ml, 1 idli ~40 g, 1 dosa ~100 g, 1 egg ~50 g, 1 scoop whey ~30 g. "Thoda"/"a little" means about half a normal portion.
+- If no amount is given, assume one normal home portion and set confidence to "medium".
+- For restaurant or packaged items, estimate from the typical recipe.
+- Nutrition per 100 g should reflect typical home cooking, including oil or ghee.
+- If the text names no food, return an empty items list and say so in notes.
+
+What they ate:
+`;
+
 export async function analyzePhoto(base64: string, mimeType: "image/jpeg" | "image/png" | "image/webp"): Promise<PhotoResult> {
   if (!photoEnabled()) throw new HttpError(503, "Photo logging isn't set up on the server yet.");
-  return config.photoProvider === "gemini" ? gemini(base64, mimeType) : claude(base64, mimeType);
+  return config.photoProvider === "gemini"
+    ? gemini([{ inline_data: { mime_type: mimeType, data: base64 } }, { text: PROMPT }])
+    : claude([{ type: "image", source: { type: "base64", media_type: mimeType, data: base64 } }, { type: "text", text: PROMPT }]);
+}
+
+/** Turns a typed or dictated meal ("2 roti, 1 katori dal, thoda chawal") into foods with grams. */
+export async function analyzeText(text: string): Promise<PhotoResult> {
+  if (!photoEnabled()) throw new HttpError(503, "AI food logging isn't set up on the server yet.");
+  return config.photoProvider === "gemini"
+    ? gemini([{ text: TEXT_PROMPT + text }])
+    : claude([{ type: "text", text: TEXT_PROMPT + text }]);
 }
 
 // ---------- Claude ----------
-async function claude(data: string, media_type: "image/jpeg" | "image/png" | "image/webp"): Promise<PhotoResult> {
+type ClaudeContent = Anthropic.Beta.BetaContentBlockParam[];
+
+async function claude(content: ClaudeContent): Promise<PhotoResult> {
   const client = new Anthropic({ apiKey: config.anthropicKey });
   const response = await client.beta.messages.parse({
     model: config.photoClaudeModel,
@@ -51,16 +76,10 @@ async function claude(data: string, media_type: "image/jpeg" | "image/png" | "im
     // If the model declines a request, the API retries it on a fallback model automatically.
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
-    messages: [{
-      role: "user",
-      content: [
-        { type: "image", source: { type: "base64", media_type, data } },
-        { type: "text", text: PROMPT },
-      ],
-    }],
+    messages: [{ role: "user", content }],
   });
   if (response.stop_reason === "refusal" || !response.parsed_output) {
-    throw new HttpError(422, "Couldn't read this photo. Try another angle, or search for the food instead.");
+    throw new HttpError(422, "Couldn't work out the food. Try again, or search for it instead.");
   }
   return response.parsed_output;
 }
@@ -93,13 +112,15 @@ const GEMINI_SCHEMA = {
   required: ["items", "notes"],
 };
 
-async function gemini(data: string, mimeType: string): Promise<PhotoResult> {
+type GeminiPart = { text: string } | { inline_data: { mime_type: string; data: string } };
+
+async function gemini(parts: GeminiPart[]): Promise<PhotoResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": config.geminiKey },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ inline_data: { mime_type: mimeType, data } }, { text: PROMPT }] }],
+      contents: [{ role: "user", parts }],
       generationConfig: { responseMimeType: "application/json", responseSchema: GEMINI_SCHEMA, temperature: 0.2 },
     }),
     signal: AbortSignal.timeout(60_000),
@@ -108,15 +129,15 @@ async function gemini(data: string, mimeType: string): Promise<PhotoResult> {
     const body = await res.text().catch(() => "");
     console.error(`[photo] Gemini ${res.status}: ${body.slice(0, 500)}`);
     if (res.status === 404) console.error(`[photo] Model "${config.geminiModel}" not found. Set GEMINI_MODEL in server/.env to a current model from https://ai.google.dev/gemini-api/docs/models`);
-    if (res.status === 429) throw new HttpError(429, "Photo recognition is busy right now. Please try again in a minute.");
-    throw new HttpError(502, "Photo recognition failed. Please try again.");
+    if (res.status === 429) throw new HttpError(429, "The food AI is busy right now. Please try again in a minute.");
+    throw new HttpError(502, "Food recognition failed. Please try again.");
   }
-  const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
+  const text = json.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
   try {
     return PhotoResult.parse(JSON.parse(text));
   } catch {
     console.error("[photo] Gemini returned unexpected output:", text.slice(0, 500));
-    throw new HttpError(422, "Couldn't read this photo. Try another angle, or search for the food instead.");
+    throw new HttpError(422, "Couldn't work out the food. Try again, or search for it instead.");
   }
 }

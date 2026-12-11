@@ -6,7 +6,7 @@ import { auth, dateSchema, HttpError, me, parse } from "../http";
 import { Food, FoodLog, FoodReport, NUTRIENT_KEYS, PhotoScan, type Nutrients } from "../models";
 import { dateParam } from "../services/dates";
 import { scaleNutrients, sumNutrients } from "../services/nutrition";
-import { analyzePhoto, photoEnabled, providerLabel, sharesForTraining } from "../services/photo";
+import { analyzePhoto, analyzeText, photoEnabled, providerLabel, sharesForTraining } from "../services/photo";
 import { targetsFor } from "../services/snapshot";
 
 const r = Router();
@@ -258,6 +258,32 @@ r.post("/foods/photo", express.json({ limit: "8mb" }), async (req, res) => {
   res.json({ items, notes: result.notes, remaining: status.remaining - 1 });
 });
 
+/** A typed or dictated meal ("2 roti, 1 katori dal, thoda chawal"): same consent, limit and review flow as photos. */
+r.post("/foods/describe", async (req, res) => {
+  const body = parse(z.object({ text: z.string().trim().min(2).max(500) }), req.body);
+  const status = await photoStatus(req);
+  if (!status.enabled) throw new HttpError(503, "AI food logging isn't set up on the server yet.");
+  if (!status.consent) throw new HttpError(403, "Please allow AI food recognition first");
+  if (status.remaining <= 0) throw new HttpError(429, `You've used all ${status.dailyLimit} AI food logs for today. Search for the food instead.`);
+
+  const scan = await PhotoScan.create({ user: me(req)._id, provider: config.photoProvider });
+  let result;
+  try {
+    result = await analyzeText(body.text);
+  } catch (e) {
+    await PhotoScan.deleteOne({ _id: scan._id });
+    throw e;
+  }
+  const items = await Promise.all(result.items.slice(0, 12).map(async (it) => ({
+    name: it.name,
+    grams: Math.max(1, Math.round(it.grams)),
+    confidence: it.confidence,
+    food: await matchFood(req, [it.name, ...it.searchTerms]),
+    estimate: it.per100g,
+  })));
+  res.json({ items, notes: result.notes, remaining: status.remaining - 1 });
+});
+
 /** Logs the items the user reviewed. Matched foods use database values; others use the AI's estimate. */
 r.post("/nutrition/log-photo", async (req, res) => {
   const est = z.object({
@@ -289,7 +315,7 @@ r.post("/nutrition/log-photo", async (req, res) => {
       const per100g = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (it.estimate as Record<string, number>)[k] ?? 0])) as Nutrients;
       docs.push({
         user: me(req)._id, date: body.date, meal: body.meal,
-        foodName: `${it.name} (photo estimate)`, grams: it.grams, servingLabel: "grams", quantity: it.grams,
+        foodName: `${it.name} (AI estimate)`, grams: it.grams, servingLabel: "grams", quantity: it.grams,
         nutrients: scaleNutrients(per100g, it.grams),
       });
     } else {

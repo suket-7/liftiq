@@ -32,7 +32,10 @@ export async function targetsFor(user: UserDoc, date: string, cache?: { points?:
   const kcalByDate = new Map([...totals].filter(([d]) => d < date).map(([d, n]) => [d, n.kcal]));
   const adaptive = adaptiveTdee(kcalByDate, points, addDays(date, -1));
   const profile = { ...(user.profile ?? {}), weightKg: points.at(-1)?.trend ?? user.profile?.weightKg };
-  return { targets: computeTargets(profile as NonNullable<UserDoc["profile"]>, adaptive?.tdee), adaptive };
+  // Training-day calories go up once a workout is logged for the day.
+  const trained = Boolean(await Workout.exists({ user: user._id, date }));
+  const daysPerWeek = user.profile?.trainingDaysPerWeek || programFor(user).daysPerWeek;
+  return { targets: computeTargets(profile as NonNullable<UserDoc["profile"]>, adaptive?.tdee, { trained, daysPerWeek }), adaptive };
 }
 
 export async function recentWorkouts(user: Uid, date: string, days = 28) {
@@ -137,9 +140,11 @@ export async function buildSnapshot(user: UserDoc, date: string) {
     readiness,
     weight: { latest: weight.latest, weeklyRate: weight.rate, recent: weight.points.slice(-14) },
     steps: { today: steps.find((s) => s.date === date)?.steps ?? null, avg7: avg(steps.filter((s) => s.date < date).map((s) => s.steps)) },
-    sleep: { lastNight: sleep.find((s) => s.date === date)?.sleepHours ?? null, avg7: avg(sleep.map((s) => s.sleepHours).filter((h): h is number => typeof h === "number")) },
+    sleep: { lastNight: sleep.find((s) => s.date === date)?.sleepHours ?? null, wakeTime: sleep.find((s) => s.date === date)?.wakeTime ?? null, avg7: avg(sleep.map((s) => s.sleepHours).filter((h): h is number => typeof h === "number")) },
     training: {
       workoutsLast14: workouts60.filter((w) => w.date > addDays(date, -14) && w.finishedAt).length,
+      trainedToday: workouts60.some((w) => w.date === date && w.finishedAt),
+      lastWorkoutDate: workouts60.filter((w) => w.finishedAt && w.date < date).at(-1)?.date ?? null,
       setsLast7ByMuscle: setsByMuscle(workouts60.filter((w) => w.date > addDays(date, -7)) as WorkoutLike[]),
       stalled: stalledLifts(workouts60 as WorkoutLike[]),
     },

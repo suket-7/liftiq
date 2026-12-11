@@ -4,7 +4,7 @@ import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, TextInput, View } from "react-native";
-import { Button, Card, Chips, Loading, Row, Screen, T, Tap } from "@/components/ui";
+import { Button, Card, CardHeader, Chips, Loading, Row, Screen, T, Tap } from "@/components/ui";
 import { api, type Meal, type PhotoItem, type PhotoStatus, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { localDate } from "@/lib/date";
@@ -42,6 +42,7 @@ export default function PhotoLog() {
   const [rows, setRows] = useState<ItemRow[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [consenting, setConsenting] = useState(false);
+  const [described, setDescribed] = useState("");
 
   const fetchStatus = useCallback(() => api<PhotoStatus>("GET", "/foods/photo/status").then(setStatus).catch((e: Error) => setStatusError(e.message)), []);
   useEffect(() => { void fetchStatus(); }, [fetchStatus]);
@@ -60,6 +61,30 @@ export default function PhotoLog() {
     }
   }
 
+  async function recognise(run: () => Promise<{ items: PhotoItem[]; notes: string; remaining: number }>) {
+    setError(null);
+    setRows(null);
+    setNotes("");
+    setAnalyzing(true);
+    try {
+      const r = await run();
+      setRows(r.items.map((item) => ({ item, include: true, grams: String(item.grams), useEstimate: !item.food })));
+      setNotes(r.notes);
+      setStatus((s) => (s ? { ...s, remaining: r.remaining } : s));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  function describe() {
+    const text = described.trim();
+    if (text.length < 2) return;
+    setPhoto(null);
+    void recognise(() => api("POST", "/foods/describe", { text }, { timeoutMs: 90_000 }));
+  }
+
   async function pick(source: "camera" | "library") {
     const perm = source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
@@ -70,22 +95,11 @@ export default function PhotoLog() {
     const result = source === "camera" ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (result.canceled || !result.assets?.[0]) return;
     const asset = result.assets[0];
-    setError(null);
-    setRows(null);
-    setNotes("");
-    setAnalyzing(true);
-    try {
+    await recognise(async () => {
       const img = await prepare(asset.uri, asset.width);
       setPhoto(img.uri);
-      const r = await api<{ items: PhotoItem[]; notes: string; remaining: number }>("POST", "/foods/photo", { image: img.base64, mimeType: "image/jpeg" }, { timeoutMs: 90_000 });
-      setRows(r.items.map((item) => ({ item, include: true, grams: String(item.grams), useEstimate: !item.food })));
-      setNotes(r.notes);
-      setStatus((s) => (s ? { ...s, remaining: r.remaining } : s));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setAnalyzing(false);
-    }
+      return api("POST", "/foods/photo", { image: img.base64, mimeType: "image/jpeg" }, { timeoutMs: 90_000 });
+    });
   }
 
   const update = (i: number, patch: Partial<ItemRow>) => setRows((rs) => rs && rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -118,7 +132,7 @@ export default function PhotoLog() {
   if (!status.enabled) {
     return (
       <Screen>
-        <T>Photo logging isn&apos;t available right now. You can search for the food or scan its barcode instead.</T>
+        <T>AI food logging isn&apos;t available right now. You can search for the food or scan its barcode instead.</T>
         {__DEV__ ? <T variant="small">Add a GEMINI_API_KEY (or set PHOTO_PROVIDER=anthropic with an Anthropic key) in server/.env and restart the server.</T> : null}
       </Screen>
     );
@@ -128,10 +142,10 @@ export default function PhotoLog() {
     return (
       <Screen>
         <Card>
-          <T variant="h3">Before your first photo</T>
-          <T>{`LiftIQ sends the photo to ${status.provider} to recognise the food. Only the photo is sent: not your name, profile or logs. LiftIQ doesn't keep the photo.`}</T>
+          <T variant="h3">Before you use AI food logging</T>
+          <T>{`LiftIQ sends your meal photo or description to ${status.provider} to work out the food. Only that is sent: not your name, profile or logs. LiftIQ doesn't keep it.`}</T>
           {status.sharesForTraining ? (
-            <T variant="small" color={colors.warn}>Google may use these photos to improve its AI, and its reviewers may see them. Don&apos;t photograph people, documents or anything private.</T>
+            <T variant="small" color={colors.warn}>Google may use these photos and descriptions to improve its AI, and its reviewers may see them. Don&apos;t include people, documents or anything private.</T>
           ) : null}
           <Button title="Allow and continue" onPress={allow} loading={consenting} />
           {PRIVACY_URL ? <Button title="Read the privacy policy" variant="ghost" onPress={() => openUrl(PRIVACY_URL)} /> : null}
@@ -144,6 +158,27 @@ export default function PhotoLog() {
     <Screen>
       <Chips options={MEALS} value={meal} onChange={setMeal} />
 
+      {!analyzing && !rows?.length ? (
+        <Card>
+          <CardHeader icon="chatbox-ellipses" color={colors.primary} title="Describe what you ate" subtitle="English, Hindi or Hinglish" />
+          <TextInput
+            value={described}
+            onChangeText={setDescribed}
+            placeholder="2 roti, 1 katori dal, thoda chawal aur ek chai"
+            placeholderTextColor={colors.faint}
+            accessibilityLabel="Describe what you ate"
+            multiline
+            maxLength={500}
+            style={{ minHeight: 76, maxHeight: 160, color: colors.text, fontSize: 16, backgroundColor: colors.cardAlt, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 12, textAlignVertical: "top" }}
+          />
+          <Row style={{ gap: 6 }}>
+            <Ionicons name="mic-outline" size={15} color={colors.muted} />
+            <T variant="small" style={{ flex: 1 }}>To speak instead, tap the microphone on your keyboard. Hindi works too.</T>
+          </Row>
+          <Button title="Work it out" icon="sparkles" onPress={describe} disabled={described.trim().length < 2} />
+        </Card>
+      ) : null}
+
       {photo ? <Image source={{ uri: photo }} style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: colors.card }} resizeMode="cover" /> : null}
 
       {analyzing ? (
@@ -154,11 +189,11 @@ export default function PhotoLog() {
       ) : null}
       {error ? <T color={colors.danger}>{error}</T> : null}
 
-      {rows && rows.length === 0 ? <T>{notes || "No food found in this photo. Try again closer, from above, in good light."}</T> : null}
+      {rows && rows.length === 0 ? <T>{notes || (photo ? "No food found in this photo. Try again closer, from above, in good light." : "No food found in that description. Try naming each food and how much, e.g. \"2 roti, 1 katori dal\".")}</T> : null}
 
       {rows && rows.length > 0 ? (
         <>
-          <T variant="small">Check each item and fix the grams. Portion sizes from a photo are estimates.</T>
+          <T variant="small">Check each item and fix the grams. AI portion sizes are estimates.</T>
           {notes ? <T variant="small" color={colors.muted}>{notes}</T> : null}
           {rows.map((r, i) => {
             const n = per100(r);
@@ -207,10 +242,11 @@ export default function PhotoLog() {
 
       {!analyzing ? (
         <>
-          <Button title={photo ? "Take another photo" : "Take a photo"} icon="camera" variant={rows?.length ? "secondary" : "primary"} onPress={() => void pick("camera")} />
+          {rows ? <Button title="Describe another meal" icon="chatbox-ellipses-outline" variant="secondary" onPress={() => { setRows(null); setPhoto(null); setDescribed(""); }} /> : null}
+          <Button title={photo ? "Take another photo" : "Or take a photo"} icon="camera" variant="secondary" onPress={() => void pick("camera")} />
           <Button title="Choose from gallery" icon="images-outline" variant="secondary" onPress={() => void pick("library")} />
           {!photo ? <T variant="small">Tip: shoot from above, with the whole plate in frame, in good light.</T> : null}
-          <T variant="small" color={colors.faint}>{`${status.remaining} of ${status.dailyLimit} photo scans left today`}</T>
+          <T variant="small" color={colors.faint}>{`${status.remaining} of ${status.dailyLimit} AI food logs left today`}</T>
         </>
       ) : null}
     </Screen>

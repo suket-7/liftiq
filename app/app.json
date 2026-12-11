@@ -78,7 +78,8 @@
             "minSdkVersion": 26
           }
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "scheme": "liftiq",
     "extra": {

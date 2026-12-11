@@ -101,6 +101,9 @@ function anthropicProvider(): CoachProvider {
   };
 }
 
+/** Starts a reply that came from the rule-based coach because the AI was unavailable. */
+export const COACH_BUSY_PREFIX = "The AI coach is busy right now, so here's a quick answer from your data:";
+
 // ---------- Gemini provider: Google's free tier (key from https://aistudio.google.com/apikey) ----------
 interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
@@ -165,7 +168,7 @@ function geminiProvider(): CoachProvider {
         // The free tier has per-minute and per-day limits. Rather than fail, answer from the user's own data.
         console.error("[coach] Gemini unavailable, answering with the basic coach:", (e as Error).message);
         const basic = await mock.reply(history, s);
-        return `The AI coach is busy right now, so here's a quick answer from your data:\n\n${basic}`;
+        return `${COACH_BUSY_PREFIX}\n\n${basic}`;
       }
     },
   };

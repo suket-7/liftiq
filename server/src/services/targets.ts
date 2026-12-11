@@ -20,7 +20,14 @@ export interface Targets {
   micros: Record<string, MicroTarget>;
   steps: number;
   sleepHours: number;
+  /** "training" when a workout is logged that day, else "rest". Null when it wasn't asked for. */
+  dayType: "training" | "rest" | null;
+  /** Calories added (training) or taken away (rest) from carbs, so the week still averages the plain target. */
+  kcalShift: number;
 }
+
+/** What day-type calorie cycling needs: whether the user trained that day, and how often they train. */
+export interface DayInfo { trained: boolean; daysPerWeek: number }
 
 /**
  * Daily targets.
@@ -31,8 +38,11 @@ export interface Targets {
  *   point where extra protein stops adding muscle, per Morton et al. 2018).
  * - Fat: 25% of calories, at least 0.6 g/kg. Carbs: the rest.
  * - Micros: ICMR-NIN 2020 RDAs for Indian adults; sodium is an upper limit (WHO).
+ * - Training vs rest days: with `day`, carbs move up on training days and down on rest days. The sizes are
+ *   set so that training `daysPerWeek` times a week still averages the plain target over the week
+ *   (T x up = (7 - T) x down). Protein and fat stay the same every day.
  */
-export function computeTargets(p: Profile, adaptiveTdee?: number | null): Targets {
+export function computeTargets(p: Profile, adaptiveTdee?: number | null, day?: DayInfo): Targets {
   const weight = p.weightKg ?? 70;
   const height = p.heightCm ?? 170;
   const age = p.birthYear ? new Date().getFullYear() - p.birthYear : 25;
@@ -43,10 +53,19 @@ export function computeTargets(p: Profile, adaptiveTdee?: number | null): Target
   const tdee = adaptiveTdee ?? formulaTdee;
 
   const goalFactor = p.goal === "cut" ? 0.8 : p.goal === "bulk" ? 1.1 : 1;
-  const kcal = Math.max(male ? 1500 : 1200, tdee * goalFactor);
+  const floor = male ? 1500 : 1200;
+  const base = Math.max(floor, tdee * goalFactor);
+
+  let kcalShift = 0;
+  const days = day ? Math.min(6, Math.max(1, Math.round(day.daysPerWeek))) : 0;
+  if (day) {
+    const swing = base * 0.15; // spread across the week
+    kcalShift = day.trained ? (swing * (7 - days)) / 7 : -Math.min((swing * days) / 7, base - floor);
+  }
+  const kcal = base + kcalShift;
 
   const protein = weight * (p.goal === "cut" ? 2.0 : 1.8);
-  const fat = Math.max((kcal * 0.25) / 9, weight * 0.6);
+  const fat = Math.max((base * 0.25) / 9, weight * 0.6);
   const carbs = Math.max(0, (kcal - protein * 4 - fat * 9) / 4);
 
   return {
@@ -58,7 +77,7 @@ export function computeTargets(p: Profile, adaptiveTdee?: number | null): Target
     protein: Math.round(protein),
     carbs: Math.round(carbs),
     fat: Math.round(fat),
-    fiber: Math.max(25, Math.round((kcal / 1000) * 15)),
+    fiber: Math.max(25, Math.round((base / 1000) * 15)),
     micros: {
       iron: { amount: male ? 19 : 29, unit: "mg", kind: "min", label: "Iron" },
       calcium: { amount: 1000, unit: "mg", kind: "min", label: "Calcium" },
@@ -71,5 +90,7 @@ export function computeTargets(p: Profile, adaptiveTdee?: number | null): Target
     },
     steps: p.stepGoal ?? 8000,
     sleepHours: p.sleepGoalHours ?? 8,
+    dayType: day ? (day.trained ? "training" : "rest") : null,
+    kcalShift: Math.round(kcalShift / 10) * 10,
   };
 }

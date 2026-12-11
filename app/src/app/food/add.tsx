@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, View } from "react-native";
-import { Button, Card, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, SectionHeader, Sheet, Skeleton, T, Tap } from "@/components/ui";
+import { Button, Card, CardHeader, Chips, EmptyState, FadeIn, IconButton, Input, Row, Screen, SectionHeader, Sheet, Skeleton, T, Tap } from "@/components/ui";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api, ApiError, type Food, type Meal, type Nutrients } from "@/lib/api";
 import { localDate } from "@/lib/date";
@@ -186,11 +186,17 @@ export default function AddFood() {
         <Tap accessibilityRole="button" accessibilityLabel="Scan a barcode" onPress={() => router.push(`/food/scan?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
           <Ionicons name="barcode-outline" size={26} color={colors.onPrimary} />
         </Tap>
-        <Tap accessibilityRole="button" accessibilityLabel="Log from photo" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
-          <Ionicons name="camera-outline" size={26} color={colors.onPrimary} />
+        <Tap accessibilityRole="button" accessibilityLabel="AI food log: describe or photograph your meal" onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} style={{ height: 50, width: 50, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="sparkles-outline" size={24} color={colors.onPrimary} />
         </Tap>
       </Row>
       <Chips options={[{ label: "Matches my diet", value: "diet" }, { label: "All foods", value: "all" }]} value={dietOnly ? "diet" : "all"} onChange={(v) => setDietOnly(v === "diet")} />
+
+      {!q ? (
+        <Card tint={colors.primary} onPress={() => router.push(`/food/photo?meal=${meal}&date=${date}`)} accessibilityLabel="Describe or photograph your meal and let AI log it">
+          <CardHeader icon="sparkles" color={colors.primary} title="Just tell us what you ate" subtitle={'"2 roti, 1 katori dal, thoda chawal" · or snap a photo'} right={<Ionicons name="chevron-forward" size={18} color={colors.muted} />} />
+        </Card>
+      ) : null}
 
       {!q && meals.length ? (
         <>
