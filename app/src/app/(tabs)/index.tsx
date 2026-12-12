@@ -2,10 +2,9 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Bar, Button, Card, CardHeader, CountUp, IconBadge, Loading, Ring, Row, Screen, T, Tap } from "@/components/ui";
-import { WaterCard } from "@/components/WaterCard";
+import { Button, Card, CardHeader, CountUp, IconBadge, Loading, Ring, Row, Screen, T, Tap } from "@/components/ui";
 import { SyncStatus } from "@/components/SyncStatus";
 import { remindersSupported } from "@/lib/reminders";
 import { api, type Insight, type Nutrients, type Plan, type PlanStep, type Readiness, type Targets, type TodayPlan, type WeightPoint } from "@/lib/api";
@@ -46,7 +45,6 @@ function greeting(hour: number) {
 export default function Today() {
   const date = localDate();
   const { data, error, loading, reload, stale } = useApi<Dashboard>(`/dashboard?date=${date}`);
-  const [starting, setStarting] = useState(false);
   const insets = useSafeAreaInsets();
   const summary = useApi<{ streaks: { logging: number; workoutWeeks: number } }>(`/progress/summary?date=${date}`);
   // Offer reminders once, until the user sets them up or says not now.
@@ -75,20 +73,7 @@ export default function Today() {
   }, [reload]));
 
   if (!data) return <Loading error={error} onRetry={reload} />;
-  const { readiness: r, targets: t, today } = data;
-  const kcalLeft = Math.round(t.kcal - today.kcal);
-
-  async function startWorkout() {
-    setStarting(true);
-    try {
-      const { workout } = await api<{ workout: { _id: string } }>("POST", "/workouts", { date, fromPlan: true });
-      router.push(`/workout/${workout._id}`);
-    } catch (e) {
-      Alert.alert("Couldn't start workout", (e as Error).message);
-    } finally {
-      setStarting(false);
-    }
-  }
+  const { readiness: r } = data;
 
   const firstName = data.name.split(" ")[0];
   const tint = bandColor(r.band);
@@ -145,7 +130,7 @@ export default function Today() {
           <CardHeader icon="compass" color={section.coach} title="Your plan for today" subtitle={data.plan.headline} />
           <View style={{ marginTop: 4 }}>
             {data.plan.steps.map((s, i) => {
-              const open = s.id === "train" ? startWorkout
+              const open = s.id === "train" ? () => router.push("/(tabs)/train")
                 : s.id === "eat" ? () => router.push("/food/add")
                 : s.id === "checkin" || s.id === "sleep" ? () => router.push("/checkin")
                 : undefined;
@@ -174,41 +159,6 @@ export default function Today() {
             right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
         </Card>
       ) : null}
-
-      {/* Today's workout */}
-      <Card>
-        <CardHeader icon="barbell" color={section.train} title={data.nextWorkout.dayName} subtitle={`Today's workout · ${data.nextWorkout.program.name}`} />
-        <View style={{ gap: 6, marginTop: 4 }}>
-          {data.nextWorkout.exercises.slice(0, 4).map((e) => (
-            <Row key={e.exerciseId} style={{ justifyContent: "space-between" }}>
-              <T variant="small" color={colors.text} numberOfLines={1} style={{ flex: 1 }}>{e.name}</T>
-              <T variant="small">{e.sets} × {e.suggestion.weight != null ? `${e.suggestion.weight} kg × ${e.suggestion.reps}` : `${e.repMin}-${e.repMax}`}</T>
-            </Row>
-          ))}
-          {data.nextWorkout.exercises.length > 4 ? <T variant="small" color={colors.faint}>+{data.nextWorkout.exercises.length - 4} more</T> : null}
-        </View>
-        {r.band === "low" ? <T variant="small" color={colors.warn}>One set less per exercise today, because readiness is low.</T> : null}
-        <Button title="Start workout" icon="play" onPress={startWorkout} loading={starting} />
-      </Card>
-
-      {/* Nutrition */}
-      <Card onPress={() => router.push("/(tabs)/food")} accessibilityLabel={`${Math.abs(kcalLeft)} calories ${kcalLeft >= 0 ? "left" : "over"} today. Opens food log.`}>
-        <CardHeader icon="restaurant" color={section.food} title="Nutrition" subtitle={`Target ${t.kcal.toLocaleString()} kcal${t.dayType === "training" ? " · training day" : t.dayType === "rest" ? " · rest day" : ""}`}
-          right={<Ionicons name="chevron-forward" size={18} color={colors.faint} />} />
-        <Row style={{ gap: 16, marginTop: 4 }}>
-          <Ring value={today.kcal} max={t.kcal} size={96} stroke={10} color={kcalLeft < -t.kcal * 0.05 ? colors.danger : section.food}>
-            <CountUp variant="h3" value={Math.abs(kcalLeft)} />
-            <T variant="small">{kcalLeft >= 0 ? "kcal left" : "kcal over"}</T>
-          </Ring>
-          <View style={{ flex: 1, gap: 8 }}>
-            <Bar label="Protein" value={today.protein} max={t.protein} unit="g" color={colors.protein} />
-            <Bar label="Carbs" value={today.carbs} max={t.carbs} unit="g" color={colors.carbs} />
-            <Bar label="Fat" value={today.fat} max={t.fat} unit="g" color={colors.fat} />
-          </View>
-        </Row>
-      </Card>
-
-      <WaterCard date={date} ml={data.water?.ml} goal={data.water?.goal} />
 
       {askReminders ? (
         <Card>
